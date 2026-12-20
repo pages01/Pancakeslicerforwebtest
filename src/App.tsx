@@ -648,10 +648,15 @@ export default function App() {
     const file = modelFileRef.current;
     const worker = workerRef.current;
     if (!file || !worker || busy) return;
-    if (nonplanarMode === "off" ? !planarEngineReady : !nonplanarEngineReady) {
-      setNotice(nonplanarMode === "off"
-        ? "The standard OrcaSlicer browser engine is not available in this deployment."
-        : "The Pancake non-planar WebAssembly engine has not passed its build and curved-toolpath tests yet.");
+    const needsPancakeEngine = nonplanarMode !== "off" && nonplanarMode !== "slant";
+    if (needsPancakeEngine ? !nonplanarEngineReady : !planarEngineReady) {
+      setNotice(needsPancakeEngine
+        ? "The Pancake non-planar WebAssembly engine has not passed its build and curved-toolpath tests yet."
+        : "The standard OrcaSlicer browser engine is not available in this deployment.");
+      return;
+    }
+    if (nonplanarMode === "slant" && collisionCheck !== "warn") {
+      setNotice("Native Slant is blocked by default until its full printhead collision verifier is ported. Choose the explicit Warn/experimental-output policy to create a review-only toolpath.");
       return;
     }
     setBusy(true);
@@ -723,8 +728,12 @@ export default function App() {
     const file = modelFileRef.current;
     const worker = workerRef.current;
     if (!file || !worker || busy || nonplanarMode === "off") return;
-    if (!nonplanarEngineReady || !planarEngineReady) {
-      setNotice("Both slicing engines must be deployed before comparing planar and non-planar output.");
+    if (!planarEngineReady || (nonplanarMode !== "slant" && !nonplanarEngineReady)) {
+      setNotice("The required slicing engine is not available for this comparison.");
+      return;
+    }
+    if (nonplanarMode === "slant" && collisionCheck !== "warn") {
+      setNotice("Native Slant comparison is blocked by default until its full printhead collision verifier is ported. Choose the explicit Warn/experimental-output policy first.");
       return;
     }
     for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
@@ -1200,7 +1209,7 @@ export default function App() {
               <option value="multiplanar" disabled>Multiplanar · requires rotary axes (not available on AD5M)</option>
               <option value="nonplanar_top" disabled={!nonplanarEngineReady}>Curved tops</option>
               <option value="smooth_morph" disabled={!nonplanarEngineReady}>Smooth morph · domes and lids</option>
-              <option value="slant" disabled={!nonplanarEngineReady}>Slant · directional layers</option>
+              <option value="slant">Slant · native browser port (experimental)</option>
               <option value="conformal_layers" disabled={!nonplanarEngineReady}>Conformal layers · experimental</option>
             </select>
           </label>
@@ -1264,7 +1273,8 @@ export default function App() {
               )}
               <label className="field-label">Head-clearance policy
                 <select value={collisionCheck} onChange={(event) => setCollisionCheck(event.target.value)}>
-                  <option value="block">Block export on detected collisions</option><option value="warn">Warn but allow export</option>
+                  <option value="block">{nonplanarMode === "slant" ? "Block output · collision verifier not ported" : "Block export on detected collisions"}</option>
+                  <option value="warn">Allow experimental output · review only</option>
                 </select>
               </label>
             </>
@@ -1275,7 +1285,9 @@ export default function App() {
               <strong>{nonplanarMode === "off" ? "Planar slicing selected" : "Experimental non-planar slicing selected"}</strong>
               <span>{nonplanarMode === "off"
                 ? "Flat layers use the standard browser engine. Pancake modes route the job to the separate non-planar WebAssembly engine."
-                : "Uses Pancake's curved paths with the AD5M profile and an upstream head envelope marked UNCALIBRATED. " + (collisionCheck === "block" ? "Export is blocked when the estimate detects a collision. " : "Collision warnings do not stop export. ") + "Neither setting proves physical clearance; verify the real head geometry and inspect G-code before any print."}</span>
+                : nonplanarMode === "slant"
+                  ? "Uses a browser-native translation of Pancake's C++ SlantField: the STL is warped into field coordinates, sliced by the existing Orca engine, then G-code Z is inversely mapped. The AD5M head snapshot is UNCALIBRATED and the full Pancake collision-repair verifier is not ported. Output stays blocked unless you explicitly choose Warn; then it is for code review and preview only, not printing."
+                  : "Uses Pancake's non-planar WebAssembly engine with the AD5M profile and an upstream head envelope marked UNCALIBRATED. " + (collisionCheck === "block" ? "Export is blocked when the estimate detects a collision. " : "Collision warnings do not stop export. ") + "Neither setting proves physical clearance; verify the real head geometry and inspect G-code before any print."}</span>
             </div>
           </div>
           {tab === "preview" && previewSummary && (
@@ -1292,12 +1304,12 @@ export default function App() {
               <div className="progress-track"><span style={{ width: sliceProgress + "%" }} /></div>
             </div>
           )}
-          <button className="slice-btn" onClick={() => void slice()} disabled={!model || busy || (nonplanarMode === "off" ? !planarEngineReady : !nonplanarEngineReady)}>
+          <button className="slice-btn" onClick={() => void slice()} disabled={!model || busy || ((nonplanarMode === "off" || nonplanarMode === "slant") ? !planarEngineReady : !nonplanarEngineReady)}>
             {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
             {busy ? "Slicing…" : "Slice plate"}<span>›</span>
           </button>
           {tab === "preview" && previewSummary && nonplanarMode !== "off" && (
-            <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy || !planarEngineReady || !nonplanarEngineReady}>
+            <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy || !planarEngineReady || (nonplanarMode !== "slant" && !nonplanarEngineReady)}>
               <Sparkles size={15} /> Compare planar vs selected mode
             </button>
           )}

@@ -2,7 +2,11 @@
  * non-planar modes use the separately compiled PancakeSlicer engine.
  */
 const ENGINE_DIRS = { orca: "wasm/orca/", pancake: "wasm/pancake/" };
-importScripts(new URL("gcode-interlocking.js", self.location.href).href, new URL("gcode-multicolor.js", self.location.href).href);
+importScripts(
+  new URL("nonplanar-slant.js", self.location.href).href,
+  new URL("gcode-interlocking.js", self.location.href).href,
+  new URL("gcode-multicolor.js", self.location.href).href
+);
 const enginePromises = Object.create(null);
 let slicing = false;
 
@@ -159,6 +163,7 @@ async function sliceModel(message) {
     const settings = message.settings || {};
     const nonplanarMode = String(settings.nonplanarMode || "off");
     const isNonplanar = nonplanarMode !== "off";
+    const usesNativeSlant = nonplanarMode === "slant";
     if (settings.interlockingPerimeters && isNonplanar) {
       throw new Error("Brick Layers currently supports flat planar G-code only. Switch to Flat layers before enabling it.");
     }
@@ -169,8 +174,24 @@ async function sliceModel(message) {
     if (supportPaint.length && isNonplanar) {
       throw new Error("Painted supports currently use OrcaSlicer modifier volumes and require Flat layers.");
     }
-    const engineKind = isNonplanar ? "pancake" : "orca";
-    send({ type: "slice-stage", message: "Loading " + (isNonplanar ? "Pancake non-planar" : "OrcaSlicer") + " WebAssembly engine…" });
+    if (usesNativeSlant) {
+      if (settings.collisionCheck !== "warn") {
+        throw new Error("Native Slant output is blocked by default because Pancake's complete printhead collision-repair verifier has not been ported. Select the explicit Warn/experimental-output policy to generate a review-only toolpath.");
+      }
+      if (settings.supportMode !== "off") {
+        throw new Error("The first native Slant port currently requires supports to be Off. Support paths have not yet been validated through the inverse height-field transform.");
+      }
+      if (String(settings.nonplanarWave || "off") !== "off") {
+        throw new Error("The first native Slant port does not yet combine Slant with the separate wave-overlay algorithm. Turn the wave overlay Off.");
+      }
+      if (Math.round(Number(settings.copies || 1)) !== 1) {
+        throw new Error("The first native Slant port supports one model instance at a time. Set Copies to 1.");
+      }
+    }
+    const engineKind = isNonplanar && !usesNativeSlant ? "pancake" : "orca";
+    const engineLabel = usesNativeSlant ? "OrcaSlicer + native Pancake Slant port"
+      : isNonplanar ? "Pancake non-planar" : "OrcaSlicer";
+    send({ type: "slice-stage", message: "Loading " + engineLabel + " browser engine…" });
     const engine = await loadEngine(engineKind);
     send({ type: "slice-stage", message: "Preparing printer and material settings…" });
     session = await engine.createSession();
@@ -211,7 +232,7 @@ async function sliceModel(message) {
       brim_width: Number(settings.brimWidth ?? 0),
       filament_type: material
     };
-    if (isNonplanar) {
+    if (isNonplanar && !usesNativeSlant) {
       Object.assign(config, {
         bed_size_x: 220,
         bed_size_y: 220,
@@ -260,6 +281,28 @@ async function sliceModel(message) {
     const offsetX = bedOrigin - (bounds.minX + bounds.maxX) / 2;
     const offsetY = bedOrigin - (bounds.minY + bounds.maxY) / 2;
     const offsetZ = -bounds.minZ;
+
+    // Native Slant uses the same field-coordinate transform as Pancake's C++
+    // SlantField. Orca then slices the warped mesh in its normal planar engine.
+    let nativeSlant = null;
+    if (usesNativeSlant) {
+      send({ type: "slice-stage", message: "Applying Pancake's native Slant height-field transform…" });
+      const module = self.PancakeNativeSlant;
+      if (!module || typeof module.prepareStl !== "function") {
+        throw new Error("The native Slant browser module did not load; no G-code was exported.");
+      }
+      const snapshot = JSON.parse(await loadAd5mHeadSnapshot());
+      nativeSlant = module.prepareStl(meshBytes, { x: offsetX, y: offsetY, z: offsetZ }, {
+        layerHeight: activeLayerHeight,
+        firstLayer: activeLayerHeight,
+        nozzle: 0.4,
+        angle: Number(settings.slantAngle ?? 15),
+        direction: Number(settings.slantDirection ?? -1),
+        headSnapshot: snapshot,
+        overhangAngle: Number(settings.supportThresholdAngle ?? 30)
+      });
+      meshBytes = nativeSlant.meshBytes;
+    }
     const baseMeshLength = meshBytes.byteLength;
     const manifest = {
       schemaVersion: "0.7.0",
@@ -331,17 +374,18 @@ async function sliceModel(message) {
         plateId: "plate-0",
         transform: {
           matrix: [
-            1, 0, 0, offsetX + shiftX,
-            0, 1, 0, offsetY + shiftY,
-            0, 0, 1, offsetZ,
+            1, 0, 0, usesNativeSlant ? shiftX : offsetX + shiftX,
+            0, 1, 0, usesNativeSlant ? shiftY : offsetY + shiftY,
+            0, 0, 1, usesNativeSlant ? 0 : offsetZ,
             0, 0, 0, 1
           ]
         }
       };
     });
     await session.setObjects(meshBytes, manifest);
-    send({ type: "slice-stage", message: isNonplanar
-      ? "Slicing with PancakeSlicer non-planar engine…"
+    send({ type: "slice-stage", message: usesNativeSlant
+      ? "Slicing Slant-field mesh with the existing OrcaSlicer browser engine…"
+      : isNonplanar ? "Slicing with PancakeSlicer non-planar engine…"
       : "Slicing model with OrcaSlicer…" });
     const result = await session.slice({
       schemaVersion: "0.7.0",
@@ -370,7 +414,7 @@ async function sliceModel(message) {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1000) {
       throw new Error("The slicer returned an unexpectedly small G-code file.");
     }
-    if (isNonplanar) {
+    if (isNonplanar && !usesNativeSlant) {
       const outputText = new TextDecoder().decode(bytes);
       const hasPancakeBuildMarker = /^;\s*pancakeslicer_build\s*=/mi.test(outputText);
       const hasClearanceMarker = /^;\s*nonplanar_clearance_mode\s*=/mi.test(outputText);
@@ -381,6 +425,16 @@ async function sliceModel(message) {
 
     let finalBytes = bytes;
     let postProcessReport;
+    if (usesNativeSlant) {
+      send({ type: "slice-stage", message: "Mapping Slant toolpath heights back to physical printer coordinates…" });
+      const module = self.PancakeNativeSlant;
+      if (!nativeSlant || !module || typeof module.restoreGcode !== "function") {
+        throw new Error("The native Slant inverse transform is unavailable; no G-code was exported.");
+      }
+      const restored = module.restoreGcode(new TextDecoder().decode(bytes), nativeSlant.field);
+      finalBytes = new TextEncoder().encode(restored.gcode);
+      postProcessReport = nativeSlant.report + " " + restored.report;
+    }
     if (settings.interlockingPerimeters) {
       send({ type: "slice-stage", message: "Applying experimental Brick Layers perimeter interlocking…" });
       const processor = self.PancakeBrickLayers;

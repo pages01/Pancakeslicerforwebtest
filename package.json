@@ -10,7 +10,8 @@
     "download:engine": "bash scripts/download-engine.sh",
     "test:brick-layers": "node scripts/test-brick-layers.mjs",
     "test:multicolor": "node scripts/test-multicolor.mjs",
-    "test": "npm run test:brick-layers && npm run test:multicolor"
+    "test:native-slant": "node scripts/test-native-slant.mjs",
+    "test": "npm run test:brick-layers && npm run test:multicolor && npm run test:native-slant"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
