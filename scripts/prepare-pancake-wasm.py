@@ -115,25 +115,40 @@ std::optional<std::string> get_current_thread_name()
     # accepts the modern Pancake version of Arachne's parameter structure.
     wall_header = engine / "src/libslic3r/Arachne/WallToolPaths.hpp"
     wall_text = wall_header.read_text(encoding="utf-8")
-    replacements = {
-        r"(float\s+min_bead_width\s*=\s*)0\.f;": r"\g<1>0.34f;",
-        r"(float\s+min_feature_size\s*=\s*)0\.f;": r"\g<1>0.1f;",
-        r"(float\s+wall_transition_length\s*=\s*)0\.f;": r"\g<1>0.4f;",
-        r"(float\s+wall_transition_filter_deviation\s*=\s*)0\.f;": r"\g<1>0.1f;",
-    }
-    for pattern, replacement in replacements.items():
-        wall_text, count = re.subn(pattern, replacement, wall_text, count=1)
+    # Keep the builder's Arachne guard patch compatible with this newer
+    # upstream struct. Its verifier looks for the exact canonical first field;
+    # normalise all fields and retain non-zero, profile-equivalent defaults.
+    defaults = (
+        ("float", "min_bead_width", "0.34f"),
+        ("float", "min_feature_size", "0.1f"),
+        ("float", "min_length_factor", "0.5f"),
+        ("float", "wall_transition_length", "0.4f"),
+        ("float", "wall_transition_angle", "10.f"),
+        ("float", "wall_transition_filter_deviation", "0.1f"),
+        ("int", "wall_distribution_count", "1"),
+        ("bool", "is_top_or_bottom_layer", "false"),
+    )
+    for field_type, field_name, value in defaults:
+        pattern = (
+            r"^([ \\t]*)" + re.escape(field_type) + r"[ \\t]+"
+            + re.escape(field_name) + r"[ \\t]*=.*;[ \\t]*$"
+        )
+        wall_text, count = re.subn(
+            pattern,
+            lambda match, t=field_type, n=field_name, v=value: (
+                match.group(1) + t + "   " + n + " = " + v + ";"
+            ),
+            wall_text,
+            count=1,
+            flags=re.MULTILINE,
+        )
         if count != 1:
-            raise SystemExit(f"Could not apply WASM Arachne fallback patch: {pattern}")
+            raise SystemExit(f"Could not normalize Arachne parameter: {field_name}")
     wall_header.write_text(wall_text, encoding="utf-8")
-    for field, value in (
-        ("min_bead_width", "0.34f"),
-        ("min_feature_size", "0.1f"),
-        ("wall_transition_length", "0.4f"),
-        ("wall_transition_filter_deviation", "0.1f"),
-    ):
-        if not re.search(r"float\s+" + field + r"\s*=\s*" + re.escape(value), wall_text):
-            raise SystemExit(f"Arachne fallback verification failed for {field}")
+    for field_type, field_name, value in defaults:
+        expected = f"{field_type}   {field_name} = {value};"
+        if expected not in wall_text:
+            raise SystemExit(f"Arachne fallback verification failed for {field_name}")
 
     # This browser build accepts STL/OBJ. Pancake's Assimp scene importer adds
     # FBX/GLB and textured-scene paths; preserve its API while reporting these
