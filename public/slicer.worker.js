@@ -310,6 +310,9 @@ self.onmessage = async (event) => {
         type: "slice-error",
         message: error instanceof Error ? error.message : String(error)
       });
+    } finally {
+      // Lets the UI safely enqueue the next comparison run after WASM disposal.
+      send({ type: "slice-idle" });
     }
   }
 };
