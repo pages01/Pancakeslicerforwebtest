@@ -9,8 +9,7 @@ import { buildGCodePreview, type GCodePreviewSummary } from "./gcodePreview";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
-import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
+import { parseDrc, encodeBinaryStl } from "./draco";
 
 type ModelInfo = { name: string; size: string; vertices: number };
 const SAMPLE_MODELS = [
@@ -38,6 +37,9 @@ type ComparisonResult = {
   state: "done" | "failed";
   summary?: GCodePreviewSummary;
   gcodeUrl?: string;
+  gcode?: string;
+  bedOriginX?: number;
+  bedOriginY?: number;
   sizeKb?: number;
   timeLabel?: string;
   filamentLabel?: string;
@@ -180,6 +182,9 @@ export default function App() {
             state: "done",
             summary,
             gcodeUrl: url,
+            gcode: gcodeText,
+            bedOriginX: Number(message.bedOriginX ?? 110),
+            bedOriginY: Number(message.bedOriginY ?? 110),
             sizeKb: Math.max(1, Math.round(blob.size / 1024)),
             ...gcodeStats
           }]);
@@ -469,18 +474,13 @@ export default function App() {
       const path = import.meta.env.BASE_URL + "samples/" + sample.id + suffix + ".drc";
       const response = await fetch(path);
       if (!response.ok) throw new Error("Sample model could not be downloaded (" + response.status + ").");
-      const compressed = await response.arrayBuffer();
-      const draco = new DRACOLoader();
-      draco.setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/");
-      const geometry = await new Promise<THREE.BufferGeometry>((resolve, reject) => {
-        draco.parse(compressed, resolve, reject);
-      });
-      draco.dispose();
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: "#b8c4d4" }));
-      mesh.updateMatrixWorld(true);
-      const exported = new STLExporter().parse(mesh, { binary: true });
-      const sampleFile = new File([exported.buffer], sample.name.replace(/[^a-z0-9_-]/gi, "_") + ".stl", { type: "model/stl" });
+      const triangles = await parseDrc(await response.arrayBuffer());
+      const binaryStl = encodeBinaryStl(triangles);
+      const sampleFile = new File(
+        [binaryStl],
+        sample.name.replace(/[^a-z0-9_-]/gi, "_") + (slope === null ? "" : "-" + slope + "deg") + ".stl",
+        { type: "model/stl" }
+      );
       await importFile(sampleFile);
     } catch (error) {
       setNotice("Could not load " + sample.name + ": " + (error instanceof Error ? error.message : "unknown error"));
@@ -584,6 +584,38 @@ export default function App() {
     setSliceProgress(0);
     setNotice("Starting planar vs non-planar comparison…");
     void runNextComparison();
+  };
+
+  const viewComparisonPreview = (result: ComparisonResult) => {
+    if (!result.gcode) return;
+    const parsed = buildGCodePreview(
+      result.gcode,
+      220,
+      220,
+      Number(result.bedOriginX ?? 110),
+      Number(result.bedOriginY ?? 110)
+    );
+    const view = sceneRef.current;
+    if (!parsed || !view) {
+      setNotice("This comparison result does not contain a previewable toolpath.");
+      return;
+    }
+    if (toolpathRef.current) {
+      view.scene.remove(toolpathRef.current);
+      toolpathRef.current.traverse((object) => {
+        if (object instanceof THREE.LineSegments) {
+          object.geometry.dispose();
+          const material = object.material;
+          if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+          else material.dispose();
+        }
+      });
+    }
+    toolpathRef.current = parsed.group;
+    view.scene.add(parsed.group);
+    setPreviewSummary(parsed.summary);
+    setTab("preview");
+    setNotice("Showing " + result.label + " toolpath.");
   };
 
   const removeModel = () => {
@@ -877,7 +909,7 @@ export default function App() {
             {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
             {busy ? "Slicing…" : "Slice plate"}<span>›</span>
           </button>
-          {nonplanarMode !== "off" && (
+          {tab === "preview" && previewSummary && nonplanarMode !== "off" && (
             <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy}>
               <Sparkles size={15} /> Compare planar vs selected mode
             </button>
@@ -900,6 +932,9 @@ export default function App() {
                       <span>{result.sizeKb} KB G-code</span>
                     </div>
                   ) : result.state === "failed" ? <p>{result.error}</p> : null}
+                  {result.state === "done" && result.gcode && (
+                    <button className="comparison-view-btn" onClick={() => viewComparisonPreview(result)}>View this toolpath</button>
+                  )}
                   {result.gcodeUrl && <a href={result.gcodeUrl} download={result.label.toLowerCase().includes("planar") ? "comparison-planar.gcode" : "comparison-selected.gcode"}>Download G-code</a>}
                 </div>
               ))}
