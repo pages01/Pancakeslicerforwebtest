@@ -22,6 +22,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Download pinned OrcaSlicer WASM engine
+        run: npm run download:engine
       - name: Build
         run: npm run build
       - name: Configure Pages
