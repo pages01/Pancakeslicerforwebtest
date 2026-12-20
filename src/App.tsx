@@ -31,6 +31,7 @@ type WorkerMessage = {
   gcode?: ArrayBuffer;
   fileName?: string;
   statistics?: Record<string, unknown>;
+  postProcessReport?: string;
   bedOriginX?: number;
   bedOriginY?: number;
 };
@@ -45,6 +46,7 @@ type ComparisonResult = {
   sizeKb?: number;
   timeLabel?: string;
   filamentLabel?: string;
+  postProcessReport?: string;
   error?: string;
 };
 type CompareRun = { label: string; fileName: string; settings: SliceSettings };
@@ -67,6 +69,7 @@ type SliceSettings = {
   infillPattern: string;
   supportMode: string;
   brimWidth: number;
+  interlockingPerimeters: boolean;
   material: string;
   nonplanarMode: string;
   nonplanarWave: string;
@@ -115,6 +118,7 @@ export default function App() {
   const [infillPattern, setInfillPattern] = useState("gyroid");
   const [supportMode, setSupportMode] = useState("off");
   const [brimWidth, setBrimWidth] = useState(0);
+  const [interlockingPerimeters, setInterlockingPerimeters] = useState(false);
   const [scaleUniform, setScaleUniform] = useState(100);
   const [scaleX, setScaleX] = useState(100);
   const [scaleY, setScaleY] = useState(100);
@@ -214,7 +218,8 @@ export default function App() {
             bedOriginX: Number(message.bedOriginX ?? 0),
             bedOriginY: Number(message.bedOriginY ?? 0),
             sizeKb: Math.max(1, Math.round(blob.size / 1024)),
-            ...gcodeStats
+            ...gcodeStats,
+            postProcessReport: message.postProcessReport
           }]);
           compareAdvanceRef.current = true;
           return;
@@ -262,7 +267,7 @@ export default function App() {
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 2500);
         const kb = Math.max(1, Math.round(blob.size / 1024));
-        setNotice("Real G-code exported (" + kb + " KB). Review it in a G-code viewer before printing.");
+        setNotice("Real G-code exported (" + kb + " KB). " + (message.postProcessReport ? message.postProcessReport + " " : "") + "Review it in a G-code viewer before printing.");
       } else if (message.type === "slice-error") {
         if (compareActiveRef.current) {
           const run = activeCompareRef.current;
@@ -581,7 +586,7 @@ export default function App() {
     try {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
-        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, material, nonplanarMode,
+        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters, material, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         slantAngle, slantDirection, collisionCheck
@@ -651,7 +656,7 @@ export default function App() {
     comparisonUrlsRef.current = [];
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
-      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, material, nonplanarMode,
+      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters, material, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       slantAngle, slantDirection, collisionCheck
@@ -952,11 +957,23 @@ export default function App() {
           <div className="range-field"><div><span>Brim width</span><b>{brimWidth.toFixed(1)} mm</b></div>
             <input type="range" min="0" max="10" step="0.5" value={brimWidth} onChange={(event) => setBrimWidth(Number(event.target.value))} />
           </div>
+          <div className="section-title settings-title"><span>ADVANCED WALLS</span><span className="mode-tag">EXPERIMENTAL</span></div>
+          <label className="brick-toggle">
+            <input type="checkbox" checked={interlockingPerimeters} disabled={nonplanarMode !== "off"} onChange={(event) => setInterlockingPerimeters(event.target.checked)} />
+            <span><strong>Interlocking Perimeters (Brick Layers)</strong><small>{nonplanarMode === "off" ? "Offsets alternating inner walls by half a layer height." : "Available with flat planar slicing only."}</small></span>
+          </label>
+          {interlockingPerimeters && (
+            <div className="experimental-note brick-note"><TriangleAlert size={15} /><span>Experimental G-code post-processing. Bottom and top layers stay normal; extra Z clearance is added to travel moves on affected layers. Inspect the exported file before printing.</span></div>
+          )}
           <div className="section-title settings-title"><span>NON-PLANAR SLICING</span><span className="mode-tag">PANCAKE</span></div>
           <label className="field-label">Slicing mode
             <select value={nonplanarMode} onChange={(event) => {
               const mode = event.target.value;
               setNonplanarMode(mode);
+              if (mode !== "off" && interlockingPerimeters) {
+                setInterlockingPerimeters(false);
+                setNotice("Brick Layers was turned off because the experimental post-processor currently supports flat planar slicing only.");
+              }
               if (mode !== "off" && material !== "PLA" && material !== "PETG") setMaterial("PLA");
             }}>
               <option value="off">Flat layers · standard</option>
@@ -1081,6 +1098,7 @@ export default function App() {
                       <span>{result.summary.extrusionMoves.toLocaleString()} extrusion moves</span>
                       <span>{result.summary.zLevels.toLocaleString()} Z levels</span>
                       <span>{result.sizeKb} KB G-code</span>
+                      {result.postProcessReport && <span>{result.postProcessReport}</span>}
                     </div>
                   ) : result.state === "failed" ? <p>{result.error}</p> : null}
                   {result.state === "done" && result.gcode && (
