@@ -1,99 +1,449 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, ChevronDown, CircleHelp, CloudUpload, FileCode2, FolderOpen, Grid2X2, Layers3, LoaderCircle, Maximize2, MousePointer2, RotateCcw, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Box, ChevronDown, CircleHelp, CloudUpload, FileCode2, FolderOpen, Grid2X2,
+  Layers3, LoaderCircle, Maximize2, MousePointer2, RotateCcw, Settings2,
+  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut
+} from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 
 type ModelInfo = { name: string; size: string; vertices: number };
+type WorkerMessage = {
+  type: string;
+  message?: string;
+  ready?: boolean;
+  stage?: string;
+  percent?: number;
+  gcode?: ArrayBuffer;
+  fileName?: string;
+  statistics?: Record<string, unknown>;
+};
+type SliceSettings = {
+  layerHeight: number;
+  nozzle: number;
+  infill: number;
+  material: string;
+};
+
 export default function App() {
   const mount = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<{scene:THREE.Scene;camera:THREE.PerspectiveCamera;renderer:THREE.WebGLRenderer;controls:OrbitControls;model?:THREE.Object3D}|null>(null);
-  const [model,setModel] = useState<ModelInfo|null>(null);
-  const [fileName,setFileName] = useState("");
-  const [engine,setEngine] = useState("Checking browser worker…");
-  const [busy,setBusy] = useState(false);
-  const [notice,setNotice] = useState("Import an STL or OBJ to begin.");
-  const [tab,setTab] = useState<"prepare"|"preview">("prepare");
-  const [layerHeight,setLayerHeight] = useState(0.20);
-  const [nozzle,setNozzle] = useState(0.4);
-  const [infill,setInfill] = useState(15);
-  const [material,setMaterial] = useState("PLA");
-  const [quality,setQuality] = useState("Standard");
+  const sceneRef = useRef<{
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    renderer: THREE.WebGLRenderer;
+    controls: OrbitControls;
+    model?: THREE.Object3D;
+  } | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const modelFileRef = useRef<File | null>(null);
+  const [model, setModel] = useState<ModelInfo | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [engine, setEngine] = useState("Checking browser support…");
+  const [busy, setBusy] = useState(false);
+  const [sliceProgress, setSliceProgress] = useState(0);
+  const [notice, setNotice] = useState("Import an STL or OBJ to begin.");
+  const [tab, setTab] = useState<"prepare" | "preview">("prepare");
+  const [layerHeight, setLayerHeight] = useState(0.20);
+  const [nozzle, setNozzle] = useState(0.4);
+  const [infill, setInfill] = useState(15);
+  const [material, setMaterial] = useState("PLA");
+  const [quality, setQuality] = useState("Standard");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const worker = new Worker(new URL("./slicer.worker.ts", import.meta.url), {type:"module"});
-    worker.onmessage = e => setEngine(e.data.ready ? "Engine ready" : "Engine not yet ported");
-    worker.postMessage({type:"status"});
-    return () => worker.terminate();
+    const worker = new Worker(import.meta.env.BASE_URL + "slicer.worker.js");
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+      const message = event.data;
+      if (message.type === "engine-status") {
+        setEngine(message.message || (message.ready ? "Browser engine ready" : "Engine unavailable"));
+      } else if (message.type === "slice-stage") {
+        setNotice(message.message || "Preparing slice…");
+        setSliceProgress(0);
+      } else if (message.type === "slice-progress") {
+        const percent = Number(message.percent || 0);
+        setSliceProgress(Math.max(0, Math.min(100, percent)));
+        setNotice((message.stage || "Slicing") + (percent > 0 ? " · " + percent + "%" : ""));
+      } else if (message.type === "slice-result" && message.gcode) {
+        setBusy(false);
+        setSliceProgress(100);
+        const blob = new Blob([message.gcode], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = message.fileName || "pancakeslicer-output.gcode";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+        const kb = Math.max(1, Math.round(blob.size / 1024));
+        setNotice("Real G-code exported (" + kb + " KB). Review it in a G-code viewer before printing.");
+      } else if (message.type === "slice-error") {
+        setBusy(false);
+        setSliceProgress(0);
+        setNotice(message.message || "The browser slicer could not complete this job.");
+      }
+    };
+    worker.onerror = (event) => {
+      setBusy(false);
+      setEngine("WASM worker error");
+      setNotice(event.message || "The slicing worker failed to start.");
+    };
+    worker.postMessage({ type: "status" });
+    return () => {
+      worker.terminate();
+      workerRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
     if (!mount.current) return;
-    const scene = new THREE.Scene(); scene.background = new THREE.Color("#15191f");
-    const camera = new THREE.PerspectiveCamera(42, mount.current.clientWidth/mount.current.clientHeight, 0.1, 2000);
-    camera.position.set(115,95,125);
-    const renderer = new THREE.WebGLRenderer({antialias:true,alpha:false});
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
-    renderer.setSize(mount.current.clientWidth,mount.current.clientHeight);
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#15191f");
+    const camera = new THREE.PerspectiveCamera(
+      42,
+      mount.current.clientWidth / mount.current.clientHeight,
+      0.1,
+      2000
+    );
+    camera.position.set(115, 95, 125);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(mount.current.clientWidth, mount.current.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     mount.current.appendChild(renderer.domElement);
-    scene.add(new THREE.HemisphereLight(0xdde8ff,0x343b48,2.1));
-    const key = new THREE.DirectionalLight(0xffffff,2.3); key.position.set(80,120,60); key.castShadow=true; scene.add(key);
-    const grid = new THREE.GridHelper(220,44,"#424b58","#292f38"); scene.add(grid);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(220,220),new THREE.ShadowMaterial({opacity:.18})); floor.rotation.x=-Math.PI/2; floor.position.y=-.08; floor.receiveShadow=true; scene.add(floor);
-    const axes = new THREE.AxesHelper(35); axes.position.set(-110,.1,-110); scene.add(axes);
-    const controls = new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.dampingFactor=.07; controls.target.set(0,18,0);
-    sceneRef.current={scene,camera,renderer,controls};
-    let frame=0; const animate=()=>{frame=requestAnimationFrame(animate);controls.update();renderer.render(scene,camera)}; animate();
-    const resize=()=>{if(!mount.current)return;camera.aspect=mount.current.clientWidth/mount.current.clientHeight;camera.updateProjectionMatrix();renderer.setSize(mount.current.clientWidth,mount.current.clientHeight)};
-    const observer=new ResizeObserver(resize); observer.observe(mount.current);
-    return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();renderer.domElement.remove();scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})};
+    scene.add(new THREE.HemisphereLight(0xdde8ff, 0x343b48, 2.1));
+    const key = new THREE.DirectionalLight(0xffffff, 2.3);
+    key.position.set(80, 120, 60);
+    key.castShadow = true;
+    scene.add(key);
+    scene.add(new THREE.GridHelper(220, 44, "#424b58", "#292f38"));
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(220, 220),
+      new THREE.ShadowMaterial({ opacity: 0.18 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.08;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    const axes = new THREE.AxesHelper(35);
+    axes.position.set(-110, 0.1, -110);
+    scene.add(axes);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0, 18, 0);
+    sceneRef.current = { scene, camera, renderer, controls };
+    let frame = 0;
+    const animate = () => {
+      frame = requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+    const resize = () => {
+      if (!mount.current) return;
+      camera.aspect = mount.current.clientWidth / mount.current.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(mount.current.clientWidth, mount.current.clientHeight);
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(mount.current);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      controls.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const material = object.material;
+          if (Array.isArray(material)) material.forEach((item) => item.dispose());
+          else material.dispose();
+        }
+      });
+    };
   }, []);
 
-  const fitView=()=>{const s=sceneRef.current;if(!s)return;const box=new THREE.Box3();s.scene.traverse(o=>{if(o.userData.isImported)box.expandByObject(o)});if(box.isEmpty())return;const size=box.getSize(new THREE.Vector3());const center=box.getCenter(new THREE.Vector3());s.controls.target.copy(center);const max=Math.max(size.x,size.y,size.z);s.camera.position.copy(center).add(new THREE.Vector3(max*1.5,max*1.15,max*1.5));s.camera.near=Math.max(.01,max/1000);s.camera.far=max*100;s.camera.updateProjectionMatrix();s.controls.update()};
-  const importFile=async(file:File)=>{
-    const s=sceneRef.current;if(!s)return;setBusy(true);setNotice("Loading model…");
-    try{
-      let object:THREE.Object3D;const ext=file.name.split(".").pop()?.toLowerCase();
-      if(ext==="stl"){const geometry=new STLLoader().parse(await file.arrayBuffer());geometry.computeVertexNormals();const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:"#b8c4d4",metalness:.22,roughness:.42}));mesh.castShadow=true;mesh.receiveShadow=true;object=mesh}
-      else if(ext==="obj"){object=new OBJLoader().parse(await file.text());object.traverse(o=>{if(o instanceof THREE.Mesh){o.material=new THREE.MeshStandardMaterial({color:"#b8c4d4",metalness:.18,roughness:.48});o.castShadow=true;o.receiveShadow=true}})}
-      else {setNotice("This prototype currently imports STL and OBJ. 3MF and STEP support are planned.");return}
-      object.userData.isImported=true;
-      if(s.model){s.scene.remove(s.model);s.model.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose()}})}
-      const bounds=new THREE.Box3().setFromObject(object);const center=bounds.getCenter(new THREE.Vector3());object.position.sub(center);const centered=new THREE.Box3().setFromObject(object);object.position.y-=centered.min.y;
-      s.scene.add(object);s.model=object;
-      const b=new THREE.Box3().setFromObject(object);const size=b.getSize(new THREE.Vector3());let vertices=0;object.traverse(o=>{if(o instanceof THREE.Mesh)vertices+=o.geometry.getAttribute("position")?.count??0});
-      setModel({name:file.name,size:[size.x,size.y,size.z].map(v=>v.toFixed(1)).join(" × ")+" mm",vertices});setFileName(file.name);setNotice("Model loaded. Rotate with left-drag, pan with right-drag, zoom with scroll.");fitView();
-    }catch(e){setNotice("Could not read this model: "+(e instanceof Error?e.message:"unknown error"))}finally{setBusy(false)}
+  const disposeModel = (object: THREE.Object3D) => {
+    object.traverse((item) => {
+      if (item instanceof THREE.Mesh) {
+        item.geometry.dispose();
+        const material = item.material;
+        if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+        else material.dispose();
+      }
+    });
   };
-  const slice=()=>{setNotice("Slicing is not available yet: the native PancakeSlicer engine has not been ported to WebAssembly. This prototype will not create fake G-code.");};
-  return <div className="app-shell">
-    <header className="topbar"><div className="brand"><div className="brand-mark"><Layers3 size={19}/></div><div><strong>PANCAKE<span>SLICER</span></strong><small>WEB EXPERIMENT</small></div></div><div className="top-center"><span className="status-dot"/>{engine}<span className="version">EARLY BUILD</span></div><div className="top-actions"><button className="icon-btn" title="Help"><CircleHelp size={17}/></button><button className="profile">PS</button></div></header>
-    <div className="workspace">
-      <aside className="left-rail"><button className="rail-btn active" title="Prepare"><Box/></button><button className="rail-btn" title="Preview"><Grid2X2/></button><div className="rail-spacer"/><button className="rail-btn" title="Settings"><Settings2/></button></aside>
-      <main className="viewport-column"><div className="view-toolbar"><div className="view-tabs"><button className={tab==="prepare"?"selected":""} onClick={()=>setTab("prepare")}>Prepare</button><button className={tab==="preview"?"selected":""} onClick={()=>setTab("preview")}>Preview</button></div><div className="view-tools"><button onClick={fitView} title="Fit model"><Maximize2 size={16}/></button><button title="Zoom in" onClick={()=>{const s=sceneRef.current;if(s){s.camera.position.multiplyScalar(.85);s.controls.update()}}}><ZoomIn size={16}/></button><button title="Zoom out" onClick={()=>{const s=sceneRef.current;if(s){s.camera.position.multiplyScalar(1.15);s.controls.update()}}}><ZoomOut size={16}/></button><button title="Reset view" onClick={fitView}><RotateCcw size={16}/></button></div></div>
-      <div className="viewport" ref={mount} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect="copy"}} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files?.[0];if(f)void importFile(f)}}><div className="viewport-hint"><MousePointer2 size={13}/> Drag to orbit <span>·</span> Scroll to zoom</div>{!model&&<div className="empty-state"><div className="empty-cube"><Box size={38}/></div><h2>Your build plate is empty</h2><p>Import a 3D model to inspect it in the browser.</p><button className="primary-btn" onClick={()=>fileInput.current?.click()}><Upload size={16}/> Import 3D model</button><span>STL and OBJ supported in this prototype</span></div>}</div>
-      <div className="bottom-status"><span><span className="status-dot"/> Viewport ready</span><span>Perspective</span><span>mm</span><span>WebGL</span></div></main>
-      <aside className="right-panel"><div className="panel-heading"><div><span className="eyebrow">PROJECT</span><h2>Prepare</h2></div><button className="icon-btn"><FolderOpen size={17}/></button></div>
-      <button className="drop-zone" onClick={()=>fileInput.current?.click()}><CloudUpload size={22}/><strong>Import a model</strong><span>Drop an STL or OBJ here, or browse</span></button>
-      <div className="section-title"><span>MODEL</span><button className="subtle-btn"><ChevronDown size={14}/></button></div>
-      {model?<div className="model-card"><div className="model-icon"><FileCode2 size={18}/></div><div className="model-meta"><strong>{fileName}</strong><span>{model.size}</span><span>{model.vertices.toLocaleString()} vertices</span></div><button className="icon-btn" onClick={()=>{setModel(null);setFileName("");setNotice("Model removed.")}} title="Remove model">×</button></div>:<div className="no-model">No model imported</div>}
-      <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14}/></button></div>
-      <label className="field-label">Printer profile<select defaultValue="generic"><option value="generic">Generic FDM · 0.4 mm nozzle</option></select></label>
-      <label className="field-label">Material<select value={material} onChange={e=>setMaterial(e.target.value)}><option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option></select></label>
-      <label className="field-label">Quality<select value={quality} onChange={e=>setQuality(e.target.value)}><option>Draft</option><option>Standard</option><option>Fine</option><option>Experimental</option></select></label>
-      <div className="range-field"><div><span>Layer height</span><b>{layerHeight.toFixed(2)} mm</b></div><input type="range" min=".08" max=".32" step=".01" value={layerHeight} onChange={e=>setLayerHeight(Number(e.target.value))}/></div>
-      <div className="range-field"><div><span>Nozzle diameter</span><b>{nozzle.toFixed(1)} mm</b></div><input type="range" min=".2" max="1.0" step=".1" value={nozzle} onChange={e=>setNozzle(Number(e.target.value))}/></div>
-      <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div><input type="range" min="0" max="100" step="1" value={infill} onChange={e=>setInfill(Number(e.target.value))}/></div>
-      <div className="experimental-note"><Sparkles size={15}/><span>Experimental slicing options will appear as the WASM engine is integrated.</span></div>
-      <button className="slice-btn" onClick={slice} disabled={!model}><Layers3 size={17}/> Slice plate <span>›</span></button>
-      <div className="panel-foot"><ShieldCheck size={13}/> Files stay in this browser session</div>
-      </aside>
+
+  const fitView = () => {
+    const view = sceneRef.current;
+    if (!view) return;
+    const bounds = new THREE.Box3();
+    view.scene.traverse((object) => {
+      if (object.userData.isImported) bounds.expandByObject(object);
+    });
+    if (bounds.isEmpty()) return;
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    view.controls.target.copy(center);
+    const max = Math.max(size.x, size.y, size.z);
+    view.camera.position.copy(center).add(new THREE.Vector3(max * 1.5, max * 1.15, max * 1.5));
+    view.camera.near = Math.max(0.01, max / 1000);
+    view.camera.far = max * 100;
+    view.camera.updateProjectionMatrix();
+    view.controls.update();
+  };
+
+  const importFile = async (file: File) => {
+    const view = sceneRef.current;
+    if (!view) return;
+    setBusy(true);
+    setNotice("Loading model…");
+    try {
+      let object: THREE.Object3D;
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      if (extension === "stl") {
+        const geometry = new STLLoader().parse(await file.arrayBuffer());
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(
+          geometry,
+          new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
+        );
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        object = mesh;
+      } else if (extension === "obj") {
+        object = new OBJLoader().parse(await file.text());
+        object.traverse((item) => {
+          if (item instanceof THREE.Mesh) {
+            item.material = new THREE.MeshStandardMaterial({
+              color: "#b8c4d4", metalness: 0.18, roughness: 0.48
+            });
+            item.castShadow = true;
+            item.receiveShadow = true;
+          }
+        });
+      } else {
+        setNotice("This build imports STL and OBJ files. Native 3MF project import is not connected yet.");
+        return;
+      }
+      object.userData.isImported = true;
+      if (view.model) {
+        view.scene.remove(view.model);
+        disposeModel(view.model);
+      }
+      const bounds = new THREE.Box3().setFromObject(object);
+      const center = bounds.getCenter(new THREE.Vector3());
+      object.position.sub(center);
+      const centered = new THREE.Box3().setFromObject(object);
+      object.position.y -= centered.min.y;
+      view.scene.add(object);
+      view.model = object;
+      const modelBounds = new THREE.Box3().setFromObject(object);
+      const size = modelBounds.getSize(new THREE.Vector3());
+      let vertices = 0;
+      object.traverse((item) => {
+        if (item instanceof THREE.Mesh) {
+          vertices += item.geometry.getAttribute("position")?.count ?? 0;
+        }
+      });
+      modelFileRef.current = file;
+      setModelFileName(file.name);
+      setModel({
+        name: file.name,
+        size: [size.x, size.y, size.z].map((value) => value.toFixed(1)).join(" × ") + " mm",
+        vertices
+      });
+      setNotice("Model loaded. Rotate with left-drag, pan with right-drag, zoom with scroll.");
+      fitView();
+    } catch (error) {
+      setNotice("Could not read this model: " + (error instanceof Error ? error.message : "unknown error"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setModelFileName = (name: string) => setFileName(name);
+
+  const slice = async () => {
+    const file = modelFileRef.current;
+    const worker = workerRef.current;
+    if (!file || !worker || busy) return;
+    setBusy(true);
+    setSliceProgress(0);
+    setNotice("Preparing the browser slicing engine…");
+    try {
+      const buffer = await file.arrayBuffer();
+      const settings: SliceSettings = { layerHeight, nozzle, infill, material };
+      worker.postMessage({
+        type: "slice",
+        model: buffer,
+        extension: file.name.split(".").pop()?.toLowerCase() || "stl",
+        fileName: file.name,
+        settings
+      }, [buffer]);
+    } catch (error) {
+      setBusy(false);
+      setNotice("Could not prepare the model for slicing: " + (error instanceof Error ? error.message : "unknown error"));
+    }
+  };
+
+  const removeModel = () => {
+    const view = sceneRef.current;
+    if (view?.model) {
+      view.scene.remove(view.model);
+      disposeModel(view.model);
+      view.model = undefined;
+    }
+    modelFileRef.current = null;
+    setModel(null);
+    setFileName("");
+    setNotice("Model removed.");
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark"><Layers3 size={19} /></div>
+          <div><strong>PANCAKE<span>SLICER</span></strong><small>WEB EXPERIMENT</small></div>
+        </div>
+        <div className="top-center"><span className="status-dot" />{engine}<span className="version">WASM</span></div>
+        <div className="top-actions">
+          <button className="icon-btn" title="Help"><CircleHelp size={17} /></button>
+          <button className="profile">PS</button>
+        </div>
+      </header>
+      <div className="workspace">
+        <aside className="left-rail">
+          <button className="rail-btn active" title="Prepare"><Box /></button>
+          <button className="rail-btn" title="Preview"><Grid2X2 /></button>
+          <div className="rail-spacer" />
+          <button className="rail-btn" title="Settings"><Settings2 /></button>
+        </aside>
+        <main className="viewport-column">
+          <div className="view-toolbar">
+            <div className="view-tabs">
+              <button className={tab === "prepare" ? "selected" : ""} onClick={() => setTab("prepare")}>Prepare</button>
+              <button className={tab === "preview" ? "selected" : ""} onClick={() => setTab("preview")}>Preview</button>
+            </div>
+            <div className="view-tools">
+              <button onClick={fitView} title="Fit model"><Maximize2 size={16} /></button>
+              <button title="Zoom in" onClick={() => {
+                const view = sceneRef.current;
+                if (view) { view.camera.position.multiplyScalar(0.85); view.controls.update(); }
+              }}><ZoomIn size={16} /></button>
+              <button title="Zoom out" onClick={() => {
+                const view = sceneRef.current;
+                if (view) { view.camera.position.multiplyScalar(1.15); view.controls.update(); }
+              }}><ZoomOut size={16} /></button>
+              <button title="Reset view" onClick={fitView}><RotateCcw size={16} /></button>
+            </div>
+          </div>
+          <div
+            className="viewport"
+            ref={mount}
+            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const file = event.dataTransfer.files?.[0];
+              if (file) void importFile(file);
+            }}
+          >
+            <div className="viewport-hint"><MousePointer2 size={13} /> Drag to orbit <span>·</span> Scroll to zoom</div>
+            {!model && (
+              <div className="empty-state">
+                <div className="empty-cube"><Box size={38} /></div>
+                <h2>Your build plate is empty</h2>
+                <p>Import a 3D model to inspect and slice it in the browser.</p>
+                <button className="primary-btn" onClick={() => fileInput.current?.click()}>
+                  <Upload size={16} /> Import 3D model
+                </button>
+                <span>STL and OBJ supported · slicing runs locally in WebAssembly</span>
+              </div>
+            )}
+          </div>
+          <div className="bottom-status">
+            <span><span className="status-dot" /> Viewport ready</span><span>Perspective</span><span>mm</span><span>WebGL</span>
+          </div>
+        </main>
+        <aside className="right-panel">
+          <div className="panel-heading">
+            <div><span className="eyebrow">PROJECT</span><h2>Prepare</h2></div>
+            <button className="icon-btn"><FolderOpen size={17} /></button>
+          </div>
+          <button className="drop-zone" onClick={() => fileInput.current?.click()}>
+            <CloudUpload size={22} /><strong>Import a model</strong><span>Drop an STL or OBJ here, or browse</span>
+          </button>
+          <div className="section-title"><span>MODEL</span><button className="subtle-btn"><ChevronDown size={14} /></button></div>
+          {model ? (
+            <div className="model-card">
+              <div className="model-icon"><FileCode2 size={18} /></div>
+              <div className="model-meta"><strong>{fileName}</strong><span>{model.size}</span><span>{model.vertices.toLocaleString()} vertices</span></div>
+              <button className="icon-btn" onClick={removeModel} title="Remove model">×</button>
+            </div>
+          ) : <div className="no-model">No model imported</div>}
+          <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
+          <label className="field-label">Printer profile
+            <select defaultValue="generic"><option value="generic">Generic FDM · 220 × 220 × 220 mm</option></select>
+          </label>
+          <label className="field-label">Material
+            <select value={material} onChange={(event) => setMaterial(event.target.value)}>
+              <option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option>
+            </select>
+          </label>
+          <label className="field-label">Quality
+            <select value={quality} onChange={(event) => {
+              const value = event.target.value;
+              setQuality(value);
+              setLayerHeight(value === "Draft" ? 0.28 : value === "Fine" ? 0.12 : 0.20);
+            }}>
+              <option>Draft</option><option>Standard</option><option>Fine</option>
+            </select>
+          </label>
+          <div className="range-field"><div><span>Layer height</span><b>{layerHeight.toFixed(2)} mm</b></div>
+            <input type="range" min="0.08" max="0.32" step="0.01" value={layerHeight} onChange={(event) => setLayerHeight(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Nozzle diameter</span><b>{nozzle.toFixed(1)} mm</b></div>
+            <input type="range" min="0.2" max="1.0" step="0.1" value={nozzle} onChange={(event) => setNozzle(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
+            <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
+          </div>
+          <div className="nonplanar-warning">
+            <TriangleAlert size={16} />
+            <div><strong>Pancake non-planar engine not connected yet</strong>
+              <span>This build now uses a real OrcaSlicer WASM engine for standard planar slicing. Curved, conformal, slanted and wave toolpaths need Pancake’s separate C++ modifications; they are not being faked.</span>
+            </div>
+          </div>
+          {busy && (
+            <div className="slice-progress">
+              <div><span>SLICING</span><b>{sliceProgress}%</b></div>
+              <div className="progress-track"><span style={{ width: sliceProgress + "%" }} /></div>
+            </div>
+          )}
+          <button className="slice-btn" onClick={() => void slice()} disabled={!model || busy}>
+            {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
+            {busy ? "Slicing…" : "Slice plate"}<span>›</span>
+          </button>
+          <div className="panel-foot"><ShieldCheck size={13} /> Model data is processed in this browser</div>
+        </aside>
+      </div>
+      <div className="toast">
+        <span className="toast-icon">{notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("error") ? <TriangleAlert size={15} /> : busy ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}</span>
+        {notice}
+      </div>
+      <input ref={fileInput} type="file" accept=".stl,.obj" hidden onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void importFile(file);
+        event.currentTarget.value = "";
+      }} />
     </div>
-    <div className="toast"><span className="toast-icon">{notice.startsWith("Slicing")||notice.startsWith("This prototype")?<TriangleAlert size={15}/>:busy?<LoaderCircle size={15} className="spin"/>:<ShieldCheck size={15}/>}</span>{notice}</div>
-    <input ref={fileInput} type="file" accept=".stl,.obj" hidden onChange={e=>{const f=e.target.files?.[0];if(f)void importFile(f);e.currentTarget.value=""}}/>
-  </div>;
+  );
 }
