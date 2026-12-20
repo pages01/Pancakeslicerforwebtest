@@ -930,7 +930,7 @@ export default function App() {
               ))}
               <button className={autoOrient ? "auto-orient-btn active" : "auto-orient-btn"} onClick={() => {
                 setAutoOrient((current) => !current);
-                setNotice(autoOrient ? "Automatic orientation disabled." : "Auto orient will test 90-degree model orientations and choose the lowest bounding-box height.");
+                setNotice(autoOrient ? "Automatic orientation disabled." : "Auto orient will score mesh-face orientations for support area, bed contact, height, and build-plate fit.");
               }}>
                 <Sparkles size={14} /> {autoOrient ? "Auto orient enabled" : "Auto orient · minimize height"}
               </button>
@@ -939,9 +939,23 @@ export default function App() {
                 setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
                 setNotice("All model transforms reset.");
               }}>Reset all transforms</button>
-              <p className="transform-note">Transforms are baked into the STL sent to the slicer. Auto orient tests axis-aligned 90° positions; it is a fast height heuristic, not a support-aware orientation solver.</p>
+              <div className="transform-heading"><strong>Exact rotation</strong><span>degrees</span></div>
+              <div className="exact-rotation-grid">
+                {([["X", rotationX, setRotationX], ["Y", rotationY, setRotationY], ["Z", rotationZ, setRotationZ]] as const).map(([axis, value, setter]) => (
+                  <label key={axis}>{axis}<input type="number" min="-180" max="180" step="1" value={value} onChange={(event) => setter(Number(event.target.value) || 0)} /></label>
+                ))}
+              </div>
+              <p className="transform-note">Transforms are baked into the STL. Auto-orient estimates overhang/support area, bed contact, height, and fit on the 220 × 220 mm build plate.</p>
             </section>
           )}
+          <div className="section-title settings-title"><span>PLATE SETUP</span><span className="mode-tag">AD5M</span></div>
+          <div className="range-field"><div><span>Copies · auto-arranged</span><b>{copies}</b></div>
+            <input type="range" min="1" max="9" step="1" value={copies} onChange={(event) => setCopies(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Copy spacing</span><b>{copySpacing} mm</b></div>
+            <input type="range" min="2" max="20" step="1" value={copySpacing} onChange={(event) => setCopySpacing(Number(event.target.value))} />
+          </div>
+          <p className="transform-note">Copies are arranged in a centred grid and checked against the 220 × 220 mm build plate before slicing.</p>
           <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
           <label className="field-label">Printer profile
             <select value="ad5m" disabled>
@@ -995,9 +1009,25 @@ export default function App() {
               <option value="off">Off</option><option value="buildplate">Touching build plate</option><option value="everywhere">Everywhere</option>
             </select>
           </label>
+          <label className="field-label">Support style
+            <select value={supportStyle} onChange={(event) => setSupportStyle(event.target.value)}>
+              <option value="normal(auto)">Normal · automatic</option><option value="tree(auto)">Tree · automatic</option>
+            </select>
+          </label>
+          <div className="range-field"><div><span>Overhang threshold</span><b>{supportThresholdAngle}°</b></div>
+            <input type="range" min="15" max="60" step="1" value={supportThresholdAngle} onChange={(event) => setSupportThresholdAngle(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Support spacing</span><b>{supportSpacing.toFixed(1)} mm</b></div>
+            <input type="range" min="1.5" max="5" step="0.1" value={supportSpacing} onChange={(event) => setSupportSpacing(Number(event.target.value))} />
+          </div>
           <div className="range-field"><div><span>Brim width</span><b>{brimWidth.toFixed(1)} mm</b></div>
             <input type="range" min="0" max="10" step="0.5" value={brimWidth} onChange={(event) => setBrimWidth(Number(event.target.value))} />
           </div>
+          <label className="field-label">Seam placement
+            <select value={seamPosition} onChange={(event) => setSeamPosition(event.target.value)}>
+              <option value="aligned">Aligned</option><option value="nearest">Nearest</option><option value="back">Back</option><option value="random">Random</option>
+            </select>
+          </label>
           <div className="section-title settings-title"><span>ADVANCED WALLS</span><span className="mode-tag">EXPERIMENTAL</span></div>
           <label className="brick-toggle">
             <input type="checkbox" checked={interlockingPerimeters} disabled={nonplanarMode !== "off"} onChange={(event) => setInterlockingPerimeters(event.target.checked)} />
@@ -1006,6 +1036,43 @@ export default function App() {
           {interlockingPerimeters && (
             <div className="experimental-note brick-note"><TriangleAlert size={15} /><span>Experimental G-code post-processing. Bottom and top layers stay normal; extra Z clearance is added to travel moves on affected layers. Inspect the exported file before printing.</span></div>
           )}
+          <div className="section-title settings-title"><span>ADVENTURER 5M MULTI-COLOR</span><Palette size={15} /></div>
+          <div className="experimental-note">
+            <Palette size={15} />
+            <span>The 5M is single-extruder. Each selected layer adds an M25 pause to the same G-code job. Change filament from the printer screen, then resume. Separate runnable “resume” files are intentionally not generated because a new job can reset or home the machine.</span>
+          </div>
+          <div className="color-change-editor">
+            <label>Pause at layer
+              <input type="number" min="2" max="10000" value={newColorLayer} onChange={(event) => setNewColorLayer(Math.max(2, Number(event.target.value) || 2))} />
+            </label>
+            <label>Next color
+              <input type="text" maxLength={32} value={newColorName} onChange={(event) => setNewColorName(event.target.value)} />
+            </label>
+            <button className="color-add-btn" onClick={() => {
+              if (colorChanges.some((item) => item.layer === newColorLayer)) {
+                setNotice("There is already a filament change at that layer.");
+                return;
+              }
+              setColorChanges((current) => [...current, { layer: newColorLayer, color: newColorName.trim() || "New color" }].sort((a, b) => a.layer - b.layer));
+              setNotice("Filament change added for layer " + newColorLayer + ".");
+            }}><Plus size={14} /> Add change</button>
+          </div>
+          {colorChanges.length > 0 && (
+            <div className="color-change-list">
+              {colorChanges.map((change) => (
+                <div className="color-change-row" key={change.layer}>
+                  <span><b>Layer {change.layer}</b> · {change.color}</span>
+                  <button onClick={() => setColorChanges((current) => current.filter((item) => item.layer !== change.layer))} aria-label={"Remove layer " + change.layer + " color change"}><Trash2 size={13} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          {colorChanges.length > 0 && <button className="compare-btn" onClick={() => {
+            const rows = ["Layer,Next color,Pause command", ...colorChanges.map((item) => [item.layer, '"' + item.color.replace(/"/g, '""') + '"', "M25"].join(","))];
+            const url = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv;charset=utf-8" }));
+            const link = document.createElement("a"); link.href = url; link.download = "adventurer-5m-color-change-plan.csv"; link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+          }}>Download color-change schedule (.csv)</button>}
           <div className="section-title settings-title"><span>NON-PLANAR SLICING</span><span className="mode-tag">PANCAKE</span></div>
           <label className="field-label">Slicing mode
             <select value={nonplanarMode} onChange={(event) => {
@@ -1014,6 +1081,10 @@ export default function App() {
               if (mode !== "off" && interlockingPerimeters) {
                 setInterlockingPerimeters(false);
                 setNotice("Brick Layers was turned off because the experimental post-processor currently supports flat planar slicing only.");
+              }
+              if (mode !== "off" && colorChanges.length) {
+                setColorChanges([]);
+                setNotice("Layer-based manual color changes were cleared because the AD5M color-pause workflow requires planar slicing.");
               }
               if (mode !== "off" && material !== "PLA" && material !== "PETG") setMaterial("PLA");
             }}>
