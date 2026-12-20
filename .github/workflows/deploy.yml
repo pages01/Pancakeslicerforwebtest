@@ -38,40 +38,44 @@ jobs:
       - name: Download pinned OrcaSlicer WASM engine
         run: npm run download:engine
 
-      - name: Download compiled Pancake non-planar engine when available
+      - name: Download latest validated Pancake non-planar engine
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
-          SHORT_SHA="${SOURCE_SHA:0:12}"
-          TAG="pancake-wasm-browser-${SHORT_SHA}"
-
-          # Older engine builds did not run the curved-toolpath regression.
-          if ! gh api "repos/$GITHUB_REPOSITORY/contents/scripts/nonplanar-smoke-test.mjs?ref=$SOURCE_SHA" >/dev/null 2>&1; then
-            echo "This engine build predates the curved-toolpath smoke test; skipping Pancake deployment."
-            exit 0
-          fi
-
           CHECK_DIR="$RUNNER_TEMP/pancake-release-check"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            mkdir -p "$CHECK_DIR" public/wasm/pancake
-            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --pattern "BUILD-INFO.txt" --dir "$CHECK_DIR"
+          mkdir -p "$CHECK_DIR" public/wasm/pancake
+          rm -f public/wasm/pancake/slicer-mt.js public/wasm/pancake/slicer-mt.wasm
+          VALID_TAG=""
 
-            if grep -qx 'nonplanar-curved-toolpath-smoke-test=passed' "$CHECK_DIR/BUILD-INFO.txt"; then
-              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-                --pattern "slicer-mt.js" --pattern "slicer-mt.wasm" \
-                --dir public/wasm/pancake
-              test -s public/wasm/pancake/slicer-mt.js
-              test -s public/wasm/pancake/slicer-mt.wasm
-              echo "Downloaded Pancake engine release $TAG after curved-toolpath regression passed."
-            else
-              echo "The Pancake release has no passing curved-toolpath marker; non-planar slicing remains disabled."
+          # Keep a tested Pancake engine across UI-only commits. Each engine
+          # release is accepted only when its curved-toolpath regression marker exists.
+          while IFS= read -r TAG; do
+            [ -n "$TAG" ] || continue
+            rm -f "$CHECK_DIR/BUILD-INFO.txt"
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern "BUILD-INFO.txt" --dir "$CHECK_DIR" --clobber >/dev/null 2>&1; then
+              if grep -qx "nonplanar-curved-toolpath-smoke-test=passed" "$CHECK_DIR/BUILD-INFO.txt"; then
+                VALID_TAG="$TAG"
+                break
+              fi
             fi
-          else
-            echo "Pancake engine release $TAG is not available yet; non-planar slicing remains disabled."
-          fi
+          done < <(
+            gh release list --limit 100 --repo "$GITHUB_REPOSITORY" \
+              --json tagName,createdAt \
+              --jq 'sort_by(.createdAt) | reverse | .[].tagName' \
+              | grep '^pancake-wasm-browser-' || true
+          )
 
+          if [ -n "$VALID_TAG" ]; then
+            gh release download "$VALID_TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern "slicer-mt.js" --pattern "slicer-mt.wasm" \
+              --dir public/wasm/pancake
+            test -s public/wasm/pancake/slicer-mt.js
+            test -s public/wasm/pancake/slicer-mt.wasm
+            echo "Bundled latest validated Pancake engine: $VALID_TAG"
+          else
+            echo "No Pancake release has passed the curved-toolpath regression yet; non-planar slicing remains disabled."
+          fi
       - name: Build
         run: npm run build
 
