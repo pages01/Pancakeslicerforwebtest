@@ -177,6 +177,32 @@ endif()"""
     if "${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake" not in tbb_cmake.read_text(encoding="utf-8"):
         raise SystemExit("Emscripten oneTBB patch command verification failed")
 
+    # The upstream engine unconditionally asks for a native CPython 3.12.13
+    # interpreter plus Development.Embed, but the browser FDM slicer does not
+    # link any Python embedding target. pybind11::embed is only declared here
+    # and is not linked by the slicing targets. Keep the target available for
+    # CMake compatibility while avoiding an unnecessary host-Python dependency
+    # that cannot be satisfied by the Emscripten toolchain.
+    engine_cmake = engine / "CMakeLists.txt"
+    python_find = """find_package(Python3 ${_bundled_python_version} EXACT REQUIRED
+    COMPONENTS Interpreter Development.Embed
+)"""
+    python_wasm = """if (SLIC3R_WASM)
+    if (NOT TARGET Python3::Python)
+        add_library(Python3::Python INTERFACE IMPORTED)
+    endif()
+else()
+    find_package(Python3 ${_bundled_python_version} EXACT REQUIRED
+        COMPONENTS Interpreter Development.Embed
+    )
+endif()"""
+    replace_once(
+        engine_cmake,
+        python_find,
+        python_wasm,
+        "Skip unused native Python embedding dependency for browser builds",
+    )
+
     # This browser build accepts STL/OBJ. Pancake's Assimp scene importer adds
     # FBX/GLB and textured-scene paths; preserve its API while reporting these
     # unsupported formats instead of linking native Assimp into WebAssembly.
