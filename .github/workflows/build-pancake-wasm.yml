@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pancake-wasm-engine-v2
+  group: pancake-wasm-engine-v3
   cancel-in-progress: true
 
 jobs:
