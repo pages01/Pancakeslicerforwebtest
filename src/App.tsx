@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box, ChevronDown, CircleHelp, CloudUpload, FileCode2, FolderOpen, Grid2X2,
   Layers3, LoaderCircle, Maximize2, MousePointer2, RotateCcw, Settings2,
-  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut
+  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut, X
 } from "lucide-react";
 import * as THREE from "three";
 import { buildGCodePreview, type GCodePreviewSummary } from "./gcodePreview";
@@ -81,6 +81,7 @@ export default function App() {
   const [slantAngle, setSlantAngle] = useState(15);
   const [slantDirection, setSlantDirection] = useState(-1);
   const [collisionCheck, setCollisionCheck] = useState("block");
+  const [panelOpen, setPanelOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -421,8 +422,17 @@ export default function App() {
         </div>
         <div className="top-center"><span className="status-dot" />{engine}<span className="version">WASM</span></div>
         <div className="top-actions">
-          <button className="icon-btn" title="Help"><CircleHelp size={17} /></button>
-          <button className="profile">PS</button>
+          <button
+            className="mobile-panel-toggle"
+            onClick={() => setPanelOpen((open) => !open)}
+            aria-label={panelOpen ? "Close controls" : "Open controls"}
+            aria-expanded={panelOpen}
+            aria-controls="settings-panel"
+          >
+            <SlidersHorizontal size={16} /><span>Controls</span>
+          </button>
+          <button className="icon-btn header-help" title="Help" aria-label="Help"><CircleHelp size={17} /></button>
+          <button className="profile" aria-label="PancakeSlicer profile">PS</button>
         </div>
       </header>
       <div className="workspace">
@@ -486,10 +496,12 @@ export default function App() {
             <span><span className="status-dot" /> Viewport ready</span><span>Perspective</span><span>mm</span><span>WebGL</span>
           </div>
         </main>
-        <aside className="right-panel">
+        {panelOpen && <button className="panel-backdrop" onClick={() => setPanelOpen(false)} aria-label="Close controls panel" />}
+        <aside className="right-panel" id="settings-panel">
           <div className="panel-heading">
             <div><span className="eyebrow">PROJECT</span><h2>Prepare</h2></div>
-            <button className="icon-btn"><FolderOpen size={17} /></button>
+            <button className="icon-btn mobile-panel-close" onClick={() => setPanelOpen(false)} aria-label="Close controls"><X size={17} /></button>
+            <button className="icon-btn desktop-folder-button" aria-label="Project files"><FolderOpen size={17} /></button>
           </div>
           <button className="drop-zone" onClick={() => fileInput.current?.click()}>
             <CloudUpload size={22} /><strong>Import a model</strong><span>Drop an STL or OBJ here, or browse</span>
