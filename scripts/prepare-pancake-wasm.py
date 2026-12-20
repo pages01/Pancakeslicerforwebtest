@@ -150,6 +150,23 @@ std::optional<std::string> get_current_thread_name()
         if expected not in wall_text:
             raise SystemExit(f"Arachne fallback verification failed for {field_name}")
 
+    # The pinned Pancake source uses an older TBB.cmake conditional layout
+    # than OrcaWasm's patcher expects. Insert the same Emscripten-specific
+    # oneTBB native-EH patch command into that current layout before running
+    # the upstream compatibility patcher.
+    tbb_cmake = engine / "deps/TBB/TBB.cmake"
+    tbb_text = tbb_cmake.read_text(encoding="utf-8")
+    tbb_anchor = "if (MSVC)\n"
+    tbb_branch = (
+        "if (EMSCRIPTEN)\n"
+        "    set(_patch_command ${CMAKE_COMMAND} -DTBB_SOURCE_DIR=<SOURCE_DIR> -P ${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake)\n"
+        "elseif (MSVC)\n"
+    )
+    if "${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake" not in tbb_text:
+        replace_once(tbb_cmake, tbb_anchor, tbb_branch, "Emscripten oneTBB patch command")
+    if "${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake" not in tbb_cmake.read_text(encoding="utf-8"):
+        raise SystemExit("Emscripten oneTBB patch command verification failed")
+
     # This browser build accepts STL/OBJ. Pancake's Assimp scene importer adds
     # FBX/GLB and textured-scene paths; preserve its API while reporting these
     # unsupported formats instead of linking native Assimp into WebAssembly.
