@@ -293,3 +293,7 @@ body{overflow:hidden;overscroll-behavior:none}
 .auto-orient-btn.active{background:#3a3022;border-color:#b58a50}
 .transform-note{margin:0;color:#8f9aa8;font-size:9px;line-height:1.5}
 @media(max-width:850px){.transform-panel{padding:12px}.rotation-row button{min-height:40px;font-size:11px}.auto-orient-btn{min-height:44px;font-size:11px}.transform-note{font-size:10px}}
+
+.transform-reset-btn{min-height:34px;border:1px solid #414b58;border-radius:6px;background:#222831;color:#b9c3cf;font-size:10px;cursor:pointer}
+.transform-reset-btn:hover{border-color:#9b7542;color:#edc184}
+@media(max-width:850px){.transform-reset-btn{min-height:40px;font-size:11px}}
