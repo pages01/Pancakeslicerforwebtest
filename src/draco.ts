@@ -1,97 +1,51 @@
-import dracoWasmUrl from "three/examples/jsm/libs/draco/draco_decoder.wasm?url";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 
-interface DracoStatus { ok(): boolean; error_msg(): string }
-interface DracoFloat32Array { size(): number; GetValue(index: number): number }
-interface DracoInt32Array { GetValue(index: number): number }
-interface DracoMesh { num_faces(): number }
-interface DracoDecoder {
-  GetEncodedGeometryType(buffer: unknown): number;
-  DecodeBufferToMesh(buffer: unknown, mesh: DracoMesh): DracoStatus;
-  GetAttributeId(mesh: DracoMesh, type: number): number;
-  GetAttribute(mesh: DracoMesh, id: number): unknown;
-  GetAttributeFloatForAllPoints(mesh: DracoMesh, attribute: unknown, out: DracoFloat32Array): boolean;
-  GetFaceFromMesh(mesh: DracoMesh, index: number, out: DracoInt32Array): boolean;
-}
-interface DracoModule {
-  TRIANGULAR_MESH: number;
-  POSITION: number;
-  DecoderBuffer: new () => { Init(data: Int8Array, length: number): void };
-  Decoder: new () => DracoDecoder;
-  Mesh: new () => DracoMesh;
-  DracoFloat32Array: new () => DracoFloat32Array;
-  DracoInt32Array: new () => DracoInt32Array;
-  destroy(value: unknown): void;
-}
-type DracoFactory = (config: { wasmBinary: ArrayBuffer }) => Promise<unknown>;
+// Three.js' loader fetches the Draco wrapper as classic-script text, embeds it
+// into a worker, and loads the matching WASM binary. Importing the wrapper as
+// an ES module is not supported by its UMD build.
+let loader: DRACOLoader | undefined;
 
-let modulePromise: Promise<DracoModule> | undefined;
-
-async function loadDraco(): Promise<DracoModule> {
-  if (!modulePromise) {
-    modulePromise = (async () => {
-      const [{ default: factory }, response] = await Promise.all([
-        import("three/examples/jsm/libs/draco/draco_wasm_wrapper.js") as Promise<{ default: DracoFactory }>,
-        fetch(dracoWasmUrl)
-      ]);
-      if (!response.ok) throw new Error(`Could not load the Draco decoder (${response.status}).`);
-      const module = await factory({ wasmBinary: await response.arrayBuffer() });
-      return module as DracoModule;
-    })().catch((error) => {
-      modulePromise = undefined;
-      throw error;
-    });
+function getLoader(): DRACOLoader {
+  if (!loader) {
+    loader = new DRACOLoader().setWorkerLimit(2);
   }
-  return modulePromise;
+  return loader;
 }
 
-/** Decode one triangular Draco mesh into non-indexed XYZ triangle positions. */
+/** Decode a triangular Draco mesh into non-indexed XYZ triangle positions. */
 export async function parseDrc(bufferBytes: ArrayBuffer): Promise<Float32Array> {
-  const draco = await loadDraco();
-  const buffer = new draco.DecoderBuffer();
-  const decoder = new draco.Decoder();
-  const mesh = new draco.Mesh();
-  const positions = new draco.DracoFloat32Array();
-  const face = new draco.DracoInt32Array();
+  const geometry = await getLoader().decodeGeometry(bufferBytes, {
+    attributeIDs: { position: "POSITION" },
+    attributeTypes: { position: "Float32Array" }
+  });
 
   try {
-    buffer.Init(new Int8Array(bufferBytes), bufferBytes.byteLength);
-    if (decoder.GetEncodedGeometryType(buffer) !== draco.TRIANGULAR_MESH) {
-      throw new Error("The built-in sample is not a triangular Draco mesh.");
+    const position = geometry.getAttribute("position");
+    if (!position || position.itemSize < 3 || position.count < 3) {
+      throw new Error("The Draco sample does not contain valid vertex positions.");
     }
-    const status = decoder.DecodeBufferToMesh(buffer, mesh);
-    if (!status.ok()) throw new Error(status.error_msg() || "The Draco sample could not be decoded.");
-    const positionId = decoder.GetAttributeId(mesh, draco.POSITION);
-    if (positionId < 0) throw new Error("The sample mesh does not contain vertex positions.");
-    const attribute = decoder.GetAttribute(mesh, positionId);
-    if (!decoder.GetAttributeFloatForAllPoints(mesh, attribute, positions)) {
-      throw new Error("The sample mesh vertex data could not be read.");
-    }
-    const faceCount = mesh.num_faces();
-    if (!faceCount) throw new Error("The sample mesh does not contain triangles.");
 
-    const points = new Float32Array(positions.size());
-    for (let index = 0; index < points.length; index++) points[index] = positions.GetValue(index);
-    const triangles = new Float32Array(faceCount * 9);
-    for (let index = 0, offset = 0; index < faceCount; index++) {
-      if (!decoder.GetFaceFromMesh(mesh, index, face)) throw new Error("A sample triangle could not be decoded.");
-      for (let vertex = 0; vertex < 3; vertex++) {
-        const point = face.GetValue(vertex) * 3;
-        triangles[offset++] = points[point];
-        triangles[offset++] = points[point + 1];
-        triangles[offset++] = points[point + 2];
-      }
+    const index = geometry.getIndex();
+    const elementCount = index ? index.count : position.count;
+    if (elementCount === 0 || elementCount % 3 !== 0) {
+      throw new Error("The Draco sample does not contain a valid triangle index buffer.");
+    }
+
+    const triangles = new Float32Array(elementCount * 3);
+    for (let element = 0; element < elementCount; element++) {
+      const vertex = index ? index.getX(element) : element;
+      const offset = element * 3;
+      triangles[offset] = position.getX(vertex);
+      triangles[offset + 1] = position.getY(vertex);
+      triangles[offset + 2] = position.getZ(vertex);
     }
     return triangles;
   } finally {
-    draco.destroy(face);
-    draco.destroy(positions);
-    draco.destroy(mesh);
-    draco.destroy(decoder);
-    draco.destroy(buffer);
+    geometry.dispose();
   }
 }
 
-/** Convert decoded triangles to a binary STL file for the existing browser slicer worker. */
+/** Convert decoded triangles to a binary STL file for the browser slicer worker. */
 export function encodeBinaryStl(vertices: Float32Array): ArrayBuffer {
   if (!vertices.length || vertices.length % 9 !== 0) {
     throw new Error("The sample mesh has an invalid triangle buffer.");
