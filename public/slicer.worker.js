@@ -2,14 +2,14 @@
  * Engine: Hiosdra/OrcaWasm, immutable v2.4.2 patch 29 release.
  * The engine is downloaded once by the browser and runs locally.
  */
-const RELEASE_BASE = "https://github.com/Hiosdra/OrcaWasm/releases/download/wasm-v2.4.2-patch29-multithreaded";
-const ENGINE_SCRIPT = RELEASE_BASE + "/slicer-mt.js";
-const ENGINE_WASM = RELEASE_BASE + "/slicer-mt.wasm";
+const ENGINE_BASE = new URL("wasm/orca/", self.location.href).href;
+const ENGINE_SCRIPT = ENGINE_BASE + "slicer-mt.js";
+const ENGINE_WASM = ENGINE_BASE + "slicer-mt.wasm";
 let enginePromise = null;
 let slicing = false;
 
-function send(message) {
-  self.postMessage(message);
+function send(message, transfer) {
+  self.postMessage(message, transfer || []);
 }
 
 function loadEngine() {
@@ -29,7 +29,7 @@ function loadEngine() {
         }
         api.createEngine({
           runtime: {
-            locateFile: (path) => path.endsWith(".wasm") ? ENGINE_WASM : RELEASE_BASE + "/" + path
+            locateFile: (path) => path.endsWith(".wasm") ? ENGINE_WASM : ENGINE_BASE + path
           }
         }).then(resolve).catch(reject);
       } catch (error) {
@@ -173,7 +173,7 @@ self.onmessage = async (event) => {
       type: "engine-status",
       ready: isolated,
       message: isolated
-        ? "WASM ready · standard planar Orca engine"
+        ? "Browser threads ready · Orca WASM loads on first slice"
         : "Waiting for browser isolation (SharedArrayBuffer)"
     });
     return;
