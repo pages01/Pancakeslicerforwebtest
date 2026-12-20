@@ -830,7 +830,18 @@ export default function App() {
                 <strong>G-code toolpath preview</strong>
                 <span>{previewSummary.extrusionMoves.toLocaleString()} extrusion moves · {previewSummary.travelMoves.toLocaleString()} travel moves</span>
                 <span>{previewSummary.zLevels.toLocaleString()} Z levels · {previewSummary.minZ.toFixed(2)}–{previewSummary.maxZ.toFixed(2)} mm</span>
-                <div className="preview-legend"><i className="legend-extrusion" /> Extrusion <i className="legend-travel" /> Travel</div>
+                <div className="preview-legend">
+                  <i style={{ background: "#f2a84b" }} /> Outer wall
+                  <i style={{ background: "#e6cf82" }} /> Inner wall
+                  <i style={{ background: "#8bd3c7" }} /> Top
+                  <i style={{ background: "#9b9fe8" }} /> Infill
+                  <i style={{ background: "#d889ba" }} /> Support
+                  <i style={{ background: "#6b91bd" }} /> Travel
+                </div>
+                <label className="preview-layer-control" onPointerDown={(event) => event.stopPropagation()}>
+                  <span>Show through layer <b>{previewLayer}</b> / {previewSummary.layerCount}</span>
+                  <input type="range" min="1" max={Math.max(1, previewSummary.layerCount)} step="1" value={Math.min(previewLayer, Math.max(1, previewSummary.layerCount))} onChange={(event) => setPreviewLayer(Number(event.target.value))} />
+                </label>
               </div>
             )}
             {!model && (
