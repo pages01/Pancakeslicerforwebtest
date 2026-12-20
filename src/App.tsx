@@ -1098,6 +1098,35 @@ export default function App() {
           <div className="range-field"><div><span>Support spacing</span><b>{supportSpacing.toFixed(1)} mm</b></div>
             <input type="range" min="1.5" max="5" step="0.1" value={supportSpacing} onChange={(event) => setSupportSpacing(Number(event.target.value))} />
           </div>
+          <label className="field-label">Paint supports on model
+            <select value={supportPaintMode} disabled={nonplanarMode !== "off"} onChange={(event) => setSupportPaintMode(event.target.value as typeof supportPaintMode)}>
+              <option value="off">Off · orbit model</option>
+              <option value="support-enforcer">Paint support enforcers · green</option>
+              <option value="support-blocker">Paint support blockers · red</option>
+            </select>
+          </label>
+          {supportPaintMode !== "off" && (
+            <div className="support-paint-panel">
+              <div className="range-field"><div><span>Brush radius</span><b>{supportBrushRadius.toFixed(1)} mm</b></div>
+                <input type="range" min="2" max="12" step="0.5" value={supportBrushRadius} onChange={(event) => setSupportBrushRadius(Number(event.target.value))} />
+              </div>
+              <p className="transform-note">Tap the model surface to add a modifier. Orbit controls are paused while painting. Green forces manual support; red blocks automatically generated support. Up to 120 paint points.</p>
+              <div className="support-paint-actions">
+                <span>{supportPaintMarks.length} paint points</span>
+                <button onClick={() => setSupportPaintMarks([])} disabled={!supportPaintMarks.length}>Clear all</button>
+              </div>
+              {supportPaintMarks.length > 0 && (
+                <div className="color-change-list">
+                  {supportPaintMarks.map((mark, index) => (
+                    <div className="color-change-row" key={index}>
+                      <span><b style={{ color: mark.role === "support-enforcer" ? "#42d69b" : "#f16f6f" }}>{mark.role === "support-enforcer" ? "ENFORCE" : "BLOCK"}</b> · {mark.x.toFixed(1)}, {mark.y.toFixed(1)}, {mark.z.toFixed(1)} mm</span>
+                      <button onClick={() => setSupportPaintMarks((current) => current.filter((_, i) => i !== index))} aria-label={"Remove painted support point " + (index + 1)}><Trash2 size={13} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="range-field"><div><span>Brim width</span><b>{brimWidth.toFixed(1)} mm</b></div>
             <input type="range" min="0" max="10" step="0.5" value={brimWidth} onChange={(event) => setBrimWidth(Number(event.target.value))} />
           </div>
