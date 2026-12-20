@@ -19,8 +19,17 @@ cmake -S "$upstream/engine/deps" -B "$deps_build" -G Ninja \
   -DSLIC3R_CAD=OFF \
   -DDESTDIR="$deps_build/OrcaSlicer_dep"
 
-mapfile -t dependency_targets < <(tr ' ' '\n' < "$upstream/.github/scripts/build/deps-targets.txt")
-cmake --build "$deps_build" --target "${dependency_targets[@]}" --parallel "$jobs"
+mapfile -t requested_targets < <(tr ' ' '\n' < "$upstream/.github/scripts/build/deps-targets.txt")
+available_targets=()
+for target in "${requested_targets[@]}"; do
+  if ninja -C "$deps_build" -t targets all | grep -Fq "$target:"; then
+    available_targets+=("$target")
+  else
+    printf 'Skipping unavailable optional dependency target: %s\n' "$target"
+  fi
+done
+test "${#available_targets[@]}" -gt 0
+cmake --build "$deps_build" --target "${available_targets[@]}" --parallel "$jobs"
 
 link_flags="-sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sMAXIMUM_MEMORY=2147483648 -sSTACK_SIZE=16777216 -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,callMain -sINVOKE_RUN=0 -sEXIT_RUNTIME=0"
 
