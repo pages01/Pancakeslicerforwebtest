@@ -1,0 +1,143 @@
+name: Build PancakeSlicer non-planar WebAssembly engine
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-pancake-wasm.yml"
+      - "scripts/prepare-pancake-wasm.py"
+      - "licenses/SOURCE-PROVENANCE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pancake-wasm-engine
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out this browser app
+        uses: actions/checkout@v4
+
+      - name: Check out pinned OrcaWasm Emscripten builder
+        uses: actions/checkout@v4
+        with:
+          repository: Hiosdra/OrcaWasm
+          ref: 60a09e04f1990be39c8f6f35dffef1a2c9e224c4
+          path: wasm-builder
+          persist-credentials: false
+
+      - name: Check out pinned PancakeSlicer C++ engine
+        uses: actions/checkout@v4
+        with:
+          repository: ZimengXiong/PancakeSlicer
+          ref: 703a3680f53aa2ab9114c4e8872f96ba36942a13
+          path: pancake-source
+          persist-credentials: false
+
+      - name: Set up Node for Emscripten smoke tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            ninja-build python3 cmake pkg-config \
+            m4 texinfo libssl-dev ccache curl git xz-utils zip unzip
+
+      - name: Restore Emscripten SDK cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/emsdk
+          key: pancake-emsdk-linux-3.1.74-v1
+
+      - name: Install Emscripten SDK
+        run: |
+          if [ ! -f /opt/emsdk/emsdk_env.sh ]; then
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git /opt/emsdk
+            /opt/emsdk/emsdk install 3.1.74
+            /opt/emsdk/emsdk activate 3.1.74
+          fi
+
+      - name: Restore compiled dependency and object caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            wasm-builder/deps-install
+            wasm-builder/build-wasm
+            wasm-builder/build-wasm/emscripten-cache-mt
+            ~/.cache/ccache
+          key: pancake-wasm-linux-pancake-2.5.0-dev-cgal-6.2.1-emsdk-3.1.74-v1
+          restore-keys: |
+            pancake-wasm-linux-pancake-2.5.0-dev-cgal-6.2.1-emsdk-3.1.74-
+            pancake-wasm-linux-pancake-2.5.0-dev-
+
+      - name: Prepare Pancake engine for the WASM builder
+        run: |
+          echo "PANCAKE_ENGINE_SOURCE=$GITHUB_WORKSPACE/pancake-source/engine" >> "$GITHUB_ENV"
+          python3 scripts/prepare-pancake-wasm.py \
+            --builder "$GITHUB_WORKSPACE/wasm-builder" \
+            --engine "$GITHUB_WORKSPACE/pancake-source/engine"
+
+      - name: Build the PancakeSlicer C++ engine for WebAssembly
+        working-directory: wasm-builder
+        env:
+          EMSDK: /opt/emsdk
+          EMSDK_VERSION: "3.1.74"
+          ORCA_VERSION: "pancake-2.5.0-dev"
+          PANCAKE_ENGINE_SOURCE: ${{ github.workspace }}/pancake-source/engine
+        run: |
+          bash scripts/build-local-wsl.sh
+
+      - name: Smoke test the compiled WASM slicer
+        working-directory: wasm-builder
+        run: |
+          node scripts/smoke-test.mjs --wasm-dir artifacts
+          node scripts/conformance.mjs --wasm-dir artifacts
+          node scripts/binding-test.mjs --wasm-dir artifacts
+
+      - name: Package engine and source notices
+        run: |
+          mkdir -p wasm-artifacts
+          cp wasm-builder/artifacts/slicer-mt.js wasm-artifacts/
+          cp wasm-builder/artifacts/slicer-mt.wasm wasm-artifacts/
+          cp pancake-source/LICENSE wasm-artifacts/PancakeSlicer-AGPL-3.0.txt
+          cp wasm-builder/LICENSE wasm-artifacts/OrcaWasm-AGPL-3.0.txt
+          cp wasm-builder/NOTICE.md wasm-artifacts/OrcaWasm-NOTICE.md
+          cp licenses/AGPL-3.0.txt wasm-artifacts/
+          cp licenses/ATOM-MIT.txt wasm-artifacts/
+          cp licenses/SOURCE-PROVENANCE.txt wasm-artifacts/
+          {
+            echo "PancakeSlicer WASM browser engine build"
+            echo "PancakeSlicer source: 703a3680f53aa2ab9114c4e8872f96ba36942a13"
+            echo "OrcaWasm builder: 60a09e04f1990be39c8f6f35dffef1a2c9e224c4"
+            echo "This build used the compatibility transforms in scripts/prepare-pancake-wasm.py."
+            echo "The Flashforge AD5M head model is upstream-provided and explicitly uncalibrated."
+          } > wasm-artifacts/BUILD-INFO.txt
+          ls -lh wasm-artifacts/
+
+      - name: Upload compiled browser engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pancake-nonplanar-wasm
+          path: wasm-artifacts/
+          retention-days: 90
+
+      - name: Publish versioned WebAssembly engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA=$(git rev-parse --short=12 HEAD)
+          TAG="pancake-wasm-browser-$SHORT_SHA"
+          gh release create "$TAG" wasm-artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "PancakeSlicer browser WASM engine $SHORT_SHA" \
+            --notes-file licenses/SOURCE-PROVENANCE.txt
+          echo "Published release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
