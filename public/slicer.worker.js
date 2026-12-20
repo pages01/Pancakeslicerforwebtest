@@ -132,30 +132,29 @@ async function sliceModel(message) {
     send({ type: "slice-stage", message: "Preparing printer and material settings…" });
     session = await engine.createSession();
 
-    const temps = getTemperatures(settings.material || "PLA");
+    // Use one real machine/material profile for both engines so planar-versus-
+    // non-planar comparisons differ only by the slicing mode, not by printer setup.
+    const profile = await loadAd5mMachineProfile();
+    const material = String(settings.material || "PLA");
+    const filament = profile.filaments[material];
+    if (!filament?.settings) {
+      throw new Error("The bundled AD5M profile includes PLA and PETG presets only.");
+    }
+    const activeLayerHeight = Number(settings.layerHeight || 0.2);
     const config = {
+      ...profile.printer.settings,
+      ...profile.process.settings,
+      ...filament.settings,
       bed_size_x: 220,
       bed_size_y: 220,
       printable_height: 220,
-      nozzle_diameter: Number(settings.nozzle || 0.4),
-      layer_height: Number(settings.layerHeight || 0.2),
-      initial_layer_print_height: Number(settings.layerHeight || 0.2),
-      wall_loops: 2,
-      top_shell_layers: 4,
-      bottom_shell_layers: 4,
-      sparse_infill_density: Number(settings.infill ?? 15),
-      sparse_infill_pattern: "grid",
-      filament_type: String(settings.material || "PLA"),
-      nozzle_temperature: temps.nozzle,
-      bed_temperature: temps.bed
+      nozzle_diameter: ["0.4"],
+      layer_height: activeLayerHeight,
+      initial_layer_print_height: activeLayerHeight,
+      sparse_infill_density: String(settings.infill ?? 15) + "%",
+      filament_type: material
     };
     if (isNonplanar) {
-      const profile = await loadAd5mMachineProfile();
-      const filament = profile.filaments[settings.material];
-      if (!filament?.settings) {
-        throw new Error("The bundled AD5M profile has matching filament presets for PLA and PETG only.");
-      }
-      Object.assign(config, profile.printer.settings, profile.process.settings, filament.settings);
       Object.assign(config, {
         bed_size_x: 220,
         bed_size_y: 220,
@@ -198,7 +197,7 @@ async function sliceModel(message) {
     }
 
     const bounds = getStlBounds(meshBytes);
-    const bedOrigin = isNonplanar ? 0 : 110;
+    const bedOrigin = 0; // AD5M printable_area is centered on the machine origin (-110..110).
     // Centre the raw mesh on the selected bed and put its lowest point at Z=0.
     // The visible Three.js model uses the same normalization.
     const offsetX = bedOrigin - (bounds.minX + bounds.maxX) / 2;
