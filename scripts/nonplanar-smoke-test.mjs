@@ -46,7 +46,7 @@ function domeStl(radius = 24, rings = 24, segments = 64) {
       const b = ringIndex(ring, segment + 1);
       const c = ringIndex(ring + 1, segment + 1);
       const d = ringIndex(ring + 1, segment);
-      faces.push([a, b, d], [b, c, d]);
+      faces.push([a, d, b], [b, d, c]);
     }
   }
   const bottomCenter = vertices.length;
@@ -186,8 +186,9 @@ async function main() {
     if (gcode.length < 1000 || !/\nG1\s/.test("\n" + gcode)) {
       throw new Error("Pancake returned empty or invalid G-code.");
     }
-    if (!/nonplanar_mode\s*=\s*nonplanar_top/i.test(gcode)) {
-      throw new Error("The generated G-code does not record nonplanar_top mode.");
+    if (!/pancakeslicer_build\s*=/.test(gcode) ||
+        !/nonplanar_clearance_mode\s*=/.test(gcode)) {
+      throw new Error("G-code is missing PancakeSlicer non-planar metadata.");
     }
     const motion = hasVariableHeightExtrusion(gcode);
     if (motion.variableHeightMoves < 8 || motion.distinctExtrusionZ < 5) {
