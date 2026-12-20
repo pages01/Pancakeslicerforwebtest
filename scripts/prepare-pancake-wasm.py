@@ -81,7 +81,7 @@ ln -s "$PANCAKE_ENGINE_SOURCE" orca"""
     # OrcaWasm's upstream patcher rewrites WallToolPaths.cpp after the engine
     # checkout is prepared. Re-apply the Emscripten size_t fix immediately
     # after that patcher, so the actual source compiled by Ninja is corrected.
-    patcher_anchor = "python3 patches/apply.py\\n)"
+    patcher_anchor = "python3 patches/apply.py" + chr(10) + ")"
     patcher_hook = """python3 patches/apply.py
 # Emscripten has a 32-bit size_t while coord_t is 64-bit. The upstream
 # patcher rewrites this file, so apply the size_t-safe saturation after it.
