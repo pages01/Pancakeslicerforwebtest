@@ -38,6 +38,12 @@ jobs:
         run: |
           SHORT_SHA="${SOURCE_SHA:0:12}"
           TAG="pancake-wasm-browser-${SHORT_SHA}"
+          # Do not deploy releases from older build revisions that did not run
+          # the actual curved-toolpath smoke test against the Pancake engine.
+          if ! gh api "repos/$GITHUB_REPOSITORY/contents/scripts/nonplanar-smoke-test.mjs?ref=$SOURCE_SHA" >/dev/null 2>&1; then
+            echo "This engine build predates the curved-toolpath smoke-test gate; skipping Pancake deployment."
+            exit 0
+          fi
           mkdir -p public/wasm/pancake
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
