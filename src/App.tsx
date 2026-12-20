@@ -506,7 +506,11 @@ export default function App() {
           </div>
           <div className="section-title settings-title"><span>NON-PLANAR SLICING</span><span className="mode-tag">PANCAKE</span></div>
           <label className="field-label">Slicing mode
-            <select value={nonplanarMode} onChange={(event) => setNonplanarMode(event.target.value)}>
+            <select value={nonplanarMode} onChange={(event) => {
+              const mode = event.target.value;
+              setNonplanarMode(mode);
+              if (mode !== "off" && material !== "PLA" && material !== "PETG") setMaterial("PLA");
+            }}>
               <option value="off">Flat layers · standard</option>
               <option value="auto">Auto · choose suitable curved mode</option>
               <option value="nonplanar_top">Curved tops</option>
