@@ -105,6 +105,7 @@ export default function App() {
   const [loadingSample, setLoadingSample] = useState<string | null>(null);
   const [comparisonResults, setComparisonResults] = useState<ComparisonResult[]>([]);
   const compareActiveRef = useRef(false);
+  const compareAdvanceRef = useRef(false);
   const compareQueueRef = useRef<CompareRun[]>([]);
   const activeCompareRef = useRef<CompareRun | null>(null);
   const comparisonUrlsRef = useRef<string[]>([]);
@@ -117,6 +118,11 @@ export default function App() {
       const message = event.data;
       if (message.type === "engine-status") {
         setEngine(message.message || (message.ready ? "Browser engine ready" : "Engine unavailable"));
+      } else if (message.type === "slice-idle") {
+        if (compareActiveRef.current && compareAdvanceRef.current) {
+          compareAdvanceRef.current = false;
+          void runNextComparison();
+        }
       } else if (message.type === "slice-stage") {
         setNotice(message.message || "Preparing slice…");
         setSliceProgress(0);
@@ -163,7 +169,7 @@ export default function App() {
             gcodeUrl: url,
             sizeKb: Math.max(1, Math.round(blob.size / 1024))
           }]);
-          void runNextComparison();
+          compareAdvanceRef.current = true;
           return;
         }
         setBusy(false);
@@ -218,7 +224,7 @@ export default function App() {
             state: "failed",
             error: message.message || "The slicing engine could not complete this run."
           }]);
-          void runNextComparison();
+          compareAdvanceRef.current = true;
           return;
         }
         setBusy(false);
@@ -559,6 +565,7 @@ export default function App() {
       { label: "Selected · " + nonplanarMode.replace(/_/g, " "), fileName: stem + "-nonplanar.gcode", settings: selectedSettings }
     ];
     compareActiveRef.current = true;
+    compareAdvanceRef.current = false;
     setBusy(true);
     setSliceProgress(0);
     setNotice("Starting planar vs non-planar comparison…");
