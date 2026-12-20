@@ -58,14 +58,13 @@ ln -s "$PANCAKE_ENGINE_SOURCE" orca"""
     replace_once(build_script, old_checkout, new_checkout, "Pancake engine checkout")
 
     build_text = build_script.read_text(encoding="utf-8")
-    build_text, count = re.subn(
-        r'STAMP="\\$\\{INSTALL\\}/\\.math_built_mt_native_eh_v1"',
-        'STAMP="$INSTALL/.math_built_mt_native_eh_v2"',
-        build_text,
-        count=1,
-    )
-    if count != 1:
+    if build_text.count(".math_built_mt_native_eh_v1") != 1:
         raise SystemExit("Could not find the existing CGAL dependency cache stamp")
+    build_text = build_text.replace(
+        ".math_built_mt_native_eh_v1",
+        ".math_built_mt_native_eh_v2",
+        1,
+    )
     if build_text.count("CGAL_VERSION=5.6.2") != 1:
         raise SystemExit("Could not find the builder's pinned CGAL 5.6.2 version")
     build_text = build_text.replace("CGAL_VERSION=5.6.2", "CGAL_VERSION=6.2.1", 1)
