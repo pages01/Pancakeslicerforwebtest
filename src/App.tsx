@@ -9,8 +9,18 @@ import { buildGCodePreview, type GCodePreviewSummary } from "./gcodePreview";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 
 type ModelInfo = { name: string; size: string; vertices: number };
+const SAMPLE_MODELS = [
+  { id: "benchy", name: "3DBenchy", description: "Classic calibration boat", slopes: [] as number[], preview: "benchy.webp" },
+  { id: "serpentine_waves", name: "Serpentine Waves", description: "Flowing curved ridges", slopes: [10, 15, 27, 43, 47], preview: "serpentine_waves.webp" },
+  { id: "four_pyramids", name: "Four Pyramids", description: "Four curved peak tests", slopes: [10, 15, 27, 43], preview: "four_pyramids.webp" },
+  { id: "chevron_ridges", name: "Chevron Ridges", description: "Angled ridge test", slopes: [10, 15, 27, 43], preview: "chevron_ridges.webp" },
+  { id: "ripple_cylinder", name: "Ripple Cylinder", description: "Radial ripple surface", slopes: [10, 15, 27, 43], preview: "ripple_cylinder.webp" },
+  { id: "wavy_cylinder", name: "Wavy Cylinder", description: "Wavy cylindrical wall", slopes: [10, 15, 20, 27, 43], preview: "wavy_cylinder.webp" }
+];
 type WorkerMessage = {
   type: string;
   message?: string;
@@ -82,6 +92,8 @@ export default function App() {
   const [slantDirection, setSlantDirection] = useState(-1);
   const [collisionCheck, setCollisionCheck] = useState("block");
   const [panelOpen, setPanelOpen] = useState(false);
+  const [sampleSlopes, setSampleSlopes] = useState<Record<string, number>>({});
+  const [loadingSample, setLoadingSample] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -362,6 +374,36 @@ export default function App() {
     }
   };
 
+  const loadSample = async (sample: typeof SAMPLE_MODELS[number]) => {
+    if (busy || loadingSample) return;
+    setLoadingSample(sample.id);
+    setNotice("Loading " + sample.name + " sample…");
+    try {
+      const slope = sample.slopes.length ? (sampleSlopes[sample.id] ?? sample.slopes[0]) : null;
+      const suffix = slope !== null && slope !== 10 ? "-" + slope : "";
+      const path = import.meta.env.BASE_URL + "samples/" + sample.id + suffix + ".drc";
+      const response = await fetch(path);
+      if (!response.ok) throw new Error("Sample model could not be downloaded (" + response.status + ").");
+      const compressed = await response.arrayBuffer();
+      const draco = new DRACOLoader();
+      draco.setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/");
+      const geometry = await new Promise<THREE.BufferGeometry>((resolve, reject) => {
+        draco.parse(compressed, resolve, reject);
+      });
+      draco.dispose();
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: "#b8c4d4" }));
+      mesh.updateMatrixWorld(true);
+      const exported = new STLExporter().parse(mesh, { binary: true });
+      const sampleFile = new File([exported.buffer], sample.name.replace(/[^a-z0-9_-]/gi, "_") + ".stl", { type: "model/stl" });
+      await importFile(sampleFile);
+    } catch (error) {
+      setNotice("Could not load " + sample.name + ": " + (error instanceof Error ? error.message : "unknown error"));
+    } finally {
+      setLoadingSample(null);
+    }
+  };
+
   const setModelFileName = (name: string) => setFileName(name);
 
   const slice = async () => {
@@ -495,7 +537,27 @@ export default function App() {
                 <button className="primary-btn" onClick={() => fileInput.current?.click()}>
                   <Upload size={16} /> Import 3D model
                 </button>
-                <span>STL and OBJ supported · slicing runs locally in WebAssembly</span>
+                <div className="sample-library">
+                  <div className="sample-library-heading"><strong>Try a built-in model</strong><span>ORIGINAL PANCAKESLICER SAMPLES</span></div>
+                  <div className="sample-grid">
+                    {SAMPLE_MODELS.map((sample) => (
+                      <div className="sample-card" key={sample.id}>
+                        <button className="sample-card-main" onClick={() => void loadSample(sample)} disabled={busy || loadingSample !== null}>
+                          <img src={import.meta.env.BASE_URL + "samples/" + sample.preview} alt="" />
+                          <span className="sample-card-copy"><strong>{sample.name}</strong><small>{loadingSample === sample.id ? "Loading…" : sample.description}</small></span>
+                        </button>
+                        {sample.slopes.length > 0 && (
+                          <label className="sample-slope">Slope
+                            <select value={sampleSlopes[sample.id] ?? sample.slopes[0]} onChange={(event) => setSampleSlopes((current) => ({ ...current, [sample.id]: Number(event.target.value) }))}>
+                              {sample.slopes.map((slope) => <option key={slope} value={slope}>{slope}°</option>)}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <span>STL and OBJ supported · sample models are converted to STL in your browser</span>
               </div>
             )}
           </div>
