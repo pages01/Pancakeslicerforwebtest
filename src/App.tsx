@@ -267,6 +267,7 @@ export default function App() {
             toolpathRef.current = parsed.group;
             view.scene.add(parsed.group);
             setPreviewSummary(parsed.summary);
+            setPreviewLayer(parsed.summary.layerCount);
             setTab("preview");
           } else {
             setNotice("G-code exported, but no printable movement paths were found for preview.");
@@ -427,9 +428,15 @@ export default function App() {
     const view = sceneRef.current;
     if (!view) return;
     if (view.model) view.model.visible = tab !== "preview";
-    if (toolpathRef.current) toolpathRef.current.visible = tab === "preview";
+    if (toolpathRef.current) {
+      toolpathRef.current.visible = tab === "preview";
+      for (const layerGroup of toolpathRef.current.children) {
+        const layerIndex = Number(layerGroup.userData.layerIndex || 0);
+        if (layerIndex > 0) layerGroup.visible = layerIndex <= previewLayer;
+      }
+    }
     fitView();
-  }, [tab, previewSummary]);
+  }, [tab, previewSummary, previewLayer]);
 
   const viewModel = () => Boolean(sceneRef.current);
   const viewRemoveToolpath = () => {
@@ -725,6 +732,7 @@ export default function App() {
     toolpathRef.current = parsed.group;
     view.scene.add(parsed.group);
     setPreviewSummary(parsed.summary);
+    setPreviewLayer(parsed.summary.layerCount);
     setTab("preview");
     setNotice("Showing " + result.label + " toolpath.");
   };
