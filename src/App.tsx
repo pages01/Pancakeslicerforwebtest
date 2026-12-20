@@ -824,7 +824,7 @@ export default function App() {
             }}>
               <option value="off">Flat layers · standard</option>
               <option value="auto" disabled={!nonplanarEngineReady}>Auto · choose suitable curved mode</option>
-              <option value="multiplanar" disabled={!nonplanarEngineReady}>Multiplanar · tilted flat-layer sections</option>
+              <option value="multiplanar" disabled>Multiplanar · requires rotary axes (not available on AD5M)</option>
               <option value="nonplanar_top" disabled={!nonplanarEngineReady}>Curved tops</option>
               <option value="smooth_morph" disabled={!nonplanarEngineReady}>Smooth morph · domes and lids</option>
               <option value="slant" disabled={!nonplanarEngineReady}>Slant · directional layers</option>
