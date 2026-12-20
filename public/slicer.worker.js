@@ -2,7 +2,7 @@
  * non-planar modes use the separately compiled PancakeSlicer engine.
  */
 const ENGINE_DIRS = { orca: "wasm/orca/", pancake: "wasm/pancake/" };
-importScripts(new URL("gcode-interlocking.js", self.location.href).href);
+importScripts(new URL("gcode-interlocking.js", self.location.href).href, new URL("gcode-multicolor.js", self.location.href).href);
 const enginePromises = Object.create(null);
 let slicing = false;
 
@@ -133,6 +133,9 @@ async function sliceModel(message) {
     if (settings.interlockingPerimeters && isNonplanar) {
       throw new Error("Brick Layers currently supports flat planar G-code only. Switch to Flat layers before enabling it.");
     }
+    if (Array.isArray(settings.colorChanges) && settings.colorChanges.length && isNonplanar) {
+      throw new Error("Adventurer 5M manual color changes currently support planar layer markers only. Switch to Flat layers.");
+    }
     const engineKind = isNonplanar ? "pancake" : "orca";
     send({ type: "slice-stage", message: "Loading " + (isNonplanar ? "Pancake non-planar" : "OrcaSlicer") + " WebAssembly engine…" });
     const engine = await loadEngine(engineKind);
@@ -166,6 +169,10 @@ async function sliceModel(message) {
       support_material: settings.supportMode !== "off",
       support_material_auto: settings.supportMode !== "off",
       support_material_buildplate_only: settings.supportMode === "buildplate",
+      support_type: String(settings.supportStyle || profile.process.settings.support_type || "normal(auto)"),
+      support_threshold_angle: Number(settings.supportThresholdAngle ?? 30),
+      support_base_pattern_spacing: Number(settings.supportSpacing ?? 2.5),
+      seam_position: String(settings.seamPosition || profile.process.settings.seam_position || "aligned"),
       brim_width: Number(settings.brimWidth ?? 0),
       filament_type: material
     };
@@ -227,21 +234,37 @@ async function sliceModel(message) {
         dataRange: { offset: 0, length: meshBytes.byteLength }
       }],
       objects: [{ id: "object-0", meshId: "mesh-0", extruderId: 0 }],
-      instances: [{
-        id: "instance-0",
+      instances: [],
+      modifierVolumes: []
+    };
+    const copyCount = Math.max(1, Math.min(9, Math.round(Number(settings.copies ?? 1))));
+    const copySpacing = Math.max(2, Math.min(20, Number(settings.copySpacing ?? 5)));
+    const columns = Math.ceil(Math.sqrt(copyCount));
+    const rows = Math.ceil(copyCount / columns);
+    const arrangedWidth = columns * (bounds.maxX - bounds.minX) + (columns - 1) * copySpacing;
+    const arrangedDepth = rows * (bounds.maxY - bounds.minY) + (rows - 1) * copySpacing;
+    if (arrangedWidth > 220 || arrangedDepth > 220) {
+      throw new Error("The requested copies and spacing do not fit on the Adventurer 5M 220 × 220 mm build plate.");
+    }
+    manifest.instances = Array.from({ length: copyCount }, (_, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      const shiftX = (column - (columns - 1) / 2) * ((bounds.maxX - bounds.minX) + copySpacing);
+      const shiftY = ((rows - 1) / 2 - row) * ((bounds.maxY - bounds.minY) + copySpacing);
+      return {
+        id: "instance-" + index,
         objectId: "object-0",
         plateId: "plate-0",
         transform: {
           matrix: [
-            1, 0, 0, offsetX,
-            0, 1, 0, offsetY,
+            1, 0, 0, offsetX + shiftX,
+            0, 1, 0, offsetY + shiftY,
             0, 0, 1, offsetZ,
             0, 0, 0, 1
           ]
         }
-      }],
-      modifierVolumes: []
-    };
+      };
+    });
     await session.setObjects(meshBytes, manifest);
     send({ type: "slice-stage", message: isNonplanar
       ? "Slicing with PancakeSlicer non-planar engine…"
@@ -301,6 +324,21 @@ async function sliceModel(message) {
       }
       finalBytes = new TextEncoder().encode(processed.gcode);
       postProcessReport = processed.report;
+    }
+
+    const colorChanges = Array.isArray(settings.colorChanges) ? settings.colorChanges : [];
+    if (colorChanges.length) {
+      send({ type: "slice-stage", message: "Adding Adventurer 5M manual filament-change pauses…" });
+      const colorProcessor = self.PancakeManualColors;
+      if (!colorProcessor || typeof colorProcessor.insertPauses !== "function") {
+        throw new Error("The manual color-change processor did not load. No G-code was exported.");
+      }
+      const colored = colorProcessor.insertPauses(new TextDecoder().decode(finalBytes), colorChanges);
+      if (!colored.ok || !colored.modified || typeof colored.gcode !== "string") {
+        throw new Error("Manual color-change setup stopped safely: " + (colored.reason || "no validated G-code was produced"));
+      }
+      finalBytes = new TextEncoder().encode(colored.gcode);
+      postProcessReport = [postProcessReport, colored.report].filter(Boolean).join(" ");
     }
 
     const safeName = String(message.fileName || "model")
