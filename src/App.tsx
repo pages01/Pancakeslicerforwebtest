@@ -33,6 +33,15 @@ type WorkerMessage = {
   bedOriginX?: number;
   bedOriginY?: number;
 };
+type ComparisonResult = {
+  label: string;
+  state: "done" | "failed";
+  summary?: GCodePreviewSummary;
+  gcodeUrl?: string;
+  sizeKb?: number;
+  error?: string;
+};
+type CompareRun = { label: string; fileName: string; settings: SliceSettings };
 type SliceSettings = {
   layerHeight: number;
   nozzle: number;
@@ -94,6 +103,11 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [sampleSlopes, setSampleSlopes] = useState<Record<string, number>>({});
   const [loadingSample, setLoadingSample] = useState<string | null>(null);
+  const [comparisonResults, setComparisonResults] = useState<ComparisonResult[]>([]);
+  const compareActiveRef = useRef(false);
+  const compareQueueRef = useRef<CompareRun[]>([]);
+  const activeCompareRef = useRef<CompareRun | null>(null);
+  const comparisonUrlsRef = useRef<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -111,6 +125,47 @@ export default function App() {
         setSliceProgress(Math.max(0, Math.min(100, percent)));
         setNotice((message.stage || "Slicing") + (percent > 0 ? " · " + percent + "%" : ""));
       } else if (message.type === "slice-result" && message.gcode) {
+        if (compareActiveRef.current) {
+          const run = activeCompareRef.current;
+          const blob = new Blob([message.gcode], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          comparisonUrlsRef.current.push(url);
+          let summary: GCodePreviewSummary | undefined;
+          try {
+            const parsed = buildGCodePreview(
+              new TextDecoder().decode(message.gcode), 220, 220,
+              Number(message.bedOriginX ?? 110), Number(message.bedOriginY ?? 110)
+            );
+            const view = sceneRef.current;
+            if (parsed && view) {
+              if (toolpathRef.current) {
+                view.scene.remove(toolpathRef.current);
+                toolpathRef.current.traverse((object) => {
+                  if (object instanceof THREE.LineSegments) {
+                    object.geometry.dispose();
+                    const material = object.material;
+                    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+                    else material.dispose();
+                  }
+                });
+              }
+              toolpathRef.current = parsed.group;
+              view.scene.add(parsed.group);
+              summary = parsed.summary;
+              setPreviewSummary(parsed.summary);
+              setTab("preview");
+            }
+          } catch { /* The downloadable G-code remains available even if preview parsing fails. */ }
+          setComparisonResults((current) => [...current, {
+            label: run?.label || message.fileName || "Slicing result",
+            state: "done",
+            summary,
+            gcodeUrl: url,
+            sizeKb: Math.max(1, Math.round(blob.size / 1024))
+          }]);
+          void runNextComparison();
+          return;
+        }
         setBusy(false);
         try {
           const parsed = buildGCodePreview(
@@ -156,6 +211,16 @@ export default function App() {
         const kb = Math.max(1, Math.round(blob.size / 1024));
         setNotice("Real G-code exported (" + kb + " KB). Review it in a G-code viewer before printing.");
       } else if (message.type === "slice-error") {
+        if (compareActiveRef.current) {
+          const run = activeCompareRef.current;
+          setComparisonResults((current) => [...current, {
+            label: run?.label || "Slicing run",
+            state: "failed",
+            error: message.message || "The slicing engine could not complete this run."
+          }]);
+          void runNextComparison();
+          return;
+        }
         setBusy(false);
         setSliceProgress(0);
         setNotice(message.message || "The browser slicer could not complete this job.");
@@ -432,6 +497,72 @@ export default function App() {
       setBusy(false);
       setNotice("Could not prepare the model for slicing: " + (error instanceof Error ? error.message : "unknown error"));
     }
+  };
+
+  const runNextComparison = async () => {
+    const next = compareQueueRef.current.shift();
+    if (!next) {
+      activeCompareRef.current = null;
+      compareActiveRef.current = false;
+      setBusy(false);
+      setSliceProgress(100);
+      setNotice("Comparison finished. Review the results below; failed runs are shown with their actual engine error.");
+      setTab("preview");
+      return;
+    }
+    activeCompareRef.current = next;
+    const file = modelFileRef.current;
+    const worker = workerRef.current;
+    if (!file || !worker) {
+      setComparisonResults((current) => [...current, { label: next.label, state: "failed", error: "The model or slicing worker is no longer available." }]);
+      void runNextComparison();
+      return;
+    }
+    try {
+      setSliceProgress(0);
+      setNotice("Comparing · " + next.label + "…");
+      const buffer = await file.arrayBuffer();
+      worker.postMessage({
+        type: "slice",
+        model: buffer,
+        extension: file.name.split(".").pop()?.toLowerCase() || "stl",
+        fileName: next.fileName,
+        settings: next.settings
+      }, [buffer]);
+    } catch (error) {
+      setComparisonResults((current) => [...current, {
+        label: next.label,
+        state: "failed",
+        error: error instanceof Error ? error.message : "Could not prepare this comparison run."
+      }]);
+      void runNextComparison();
+    }
+  };
+
+  const comparePlanarAndSelected = () => {
+    const file = modelFileRef.current;
+    const worker = workerRef.current;
+    if (!file || !worker || busy || nonplanarMode === "off") return;
+    for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
+    comparisonUrlsRef.current = [];
+    setComparisonResults([]);
+    const selectedSettings: SliceSettings = {
+      layerHeight, nozzle, infill, material, nonplanarMode,
+      nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
+      curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
+      slantAngle, slantDirection, collisionCheck
+    };
+    const planarSettings: SliceSettings = { ...selectedSettings, nonplanarMode: "off", nonplanarWave: "off" };
+    const stem = file.name.replace(/\.[^.]+$/, "");
+    compareQueueRef.current = [
+      { label: "Planar baseline", fileName: stem + "-planar.gcode", settings: planarSettings },
+      { label: "Selected · " + nonplanarMode.replace(/_/g, " "), fileName: stem + "-nonplanar.gcode", settings: selectedSettings }
+    ];
+    compareActiveRef.current = true;
+    setBusy(true);
+    setSliceProgress(0);
+    setNotice("Starting planar vs non-planar comparison…");
+    void runNextComparison();
   };
 
   const removeModel = () => {
@@ -725,6 +856,33 @@ export default function App() {
             {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
             {busy ? "Slicing…" : "Slice plate"}<span>›</span>
           </button>
+          {nonplanarMode !== "off" && (
+            <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy}>
+              <Sparkles size={15} /> Compare planar vs selected mode
+            </button>
+          )}
+          {comparisonResults.length > 0 && (
+            <section className="comparison-results" aria-live="polite">
+              <div className="comparison-heading"><strong>Slice comparison</strong><span>{comparisonResults.length}/2 runs</span></div>
+              {comparisonResults.map((result) => (
+                <div className="comparison-row" key={result.label}>
+                  <div className="comparison-row-top">
+                    <strong>{result.label}</strong>
+                    <span className={result.state === "done" ? "comparison-ok" : "comparison-failed"}>{result.state === "done" ? "Complete" : "Unavailable"}</span>
+                  </div>
+                  {result.state === "done" && result.summary ? (
+                    <div className="comparison-metrics">
+                      <span>{result.summary.extrusionMoves.toLocaleString()} extrusion moves</span>
+                      <span>{result.summary.zLevels.toLocaleString()} Z levels</span>
+                      <span>{result.sizeKb} KB G-code</span>
+                    </div>
+                  ) : result.state === "failed" ? <p>{result.error}</p> : null}
+                  {result.gcodeUrl && <a href={result.gcodeUrl} download={result.label.toLowerCase().includes("planar") ? "comparison-planar.gcode" : "comparison-selected.gcode"}>Download G-code</a>}
+                </div>
+              ))}
+              {comparisonResults.length < 2 && <div className="comparison-pending">Next comparison run is queued…</div>}
+            </section>
+          )}
           <div className="panel-foot"><ShieldCheck size={13} /> Model data is processed in this browser · <a href={import.meta.env.BASE_URL + "wasm/orca/NOTICE.md"} target="_blank" rel="noreferrer">engine notices</a></div>
         </aside>
       </div>
