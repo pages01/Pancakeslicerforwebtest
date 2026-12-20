@@ -414,7 +414,7 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={panelOpen ? "app-shell panel-open" : "app-shell"}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark"><Layers3 size={19} /></div>
