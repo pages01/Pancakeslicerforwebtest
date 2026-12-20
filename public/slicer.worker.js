@@ -259,6 +259,14 @@ async function sliceModel(message) {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1000) {
       throw new Error("The slicer returned an unexpectedly small G-code file.");
     }
+    if (isNonplanar) {
+      const outputText = new TextDecoder().decode(bytes);
+      const hasPancakeBuildMarker = /^;\\s*pancakeslicer_build\\s*=/mi.test(outputText);
+      const hasClearanceMarker = /^;\\s*nonplanar_clearance_mode\\s*=/mi.test(outputText);
+      if (!hasPancakeBuildMarker || !hasClearanceMarker) {
+        throw new Error("The selected Pancake engine did not mark its G-code as PancakeSlicer output. Nothing was exported.");
+      }
+    }
 
     const safeName = String(message.fileName || "model")
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
