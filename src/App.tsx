@@ -173,7 +173,11 @@ export default function App() {
     );
     camera.position.set(115, 95, 125);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const renderPixelRatio = () => Math.min(
+      window.devicePixelRatio || 1,
+      window.innerWidth >= 768 ? 1.75 : 1.5
+    );
+    renderer.setPixelRatio(renderPixelRatio());
     renderer.setSize(mount.current.clientWidth, mount.current.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -212,6 +216,7 @@ export default function App() {
       if (!mount.current) return;
       camera.aspect = mount.current.clientWidth / mount.current.clientHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(renderPixelRatio());
       renderer.setSize(mount.current.clientWidth, mount.current.clientHeight);
     };
     const observer = new ResizeObserver(resize);
