@@ -190,10 +190,10 @@ async function main() {
         !/nonplanar_clearance_mode\s*=/.test(gcode)) {
       throw new Error("G-code is missing PancakeSlicer non-planar metadata.");
     }
-    const curvedSurfaces = gcode.match(/;\\s*nonplanar_curved_surfaces\\s*=\\s*(\\d+)\\/(\\d+)/);
-    const curvedLength = gcode.match(/;\\s*curved_extrusion_length_mm\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)/);
+    const curvedSurfaces = gcode.match(/;\s*nonplanar_curved_surfaces\s*=\s*(\d+)\/(\d+)/);
+    const curvedLength = gcode.match(/;\s*curved_extrusion_length_mm\s*=\s*([0-9]+(?:\.[0-9]+)?)/);
     if (!curvedSurfaces || Number(curvedSurfaces[1]) < 1) {
-      throw new Error("Pancake did not keep any curved top surfaces: " + (gcode.match(/;\\s*planar_fallback_reason\\s*=\\s*(.+)/)?.[1] || "no curved-surface report"));
+      throw new Error("Pancake did not keep any curved top surfaces: " + (gcode.match(/;\s*planar_fallback_reason\s*=\s*(.+)/)?.[1] || "no curved-surface report"));
     }
     if (!curvedLength || Number(curvedLength[1]) <= 0) {
       throw new Error("Pancake did not report any curved extrusion length.");
