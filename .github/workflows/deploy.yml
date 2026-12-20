@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Build PancakeSlicer non-planar WebAssembly engine"]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
   pages: write
@@ -12,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -24,6 +29,24 @@ jobs:
         run: npm install
       - name: Download pinned OrcaSlicer WASM engine
         run: npm run download:engine
+      - name: Download compiled Pancake non-planar engine when available
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          SHORT_SHA="${SOURCE_SHA:0:12}"
+          TAG="pancake-wasm-browser-${SHORT_SHA}"
+          mkdir -p public/wasm/pancake
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern "slicer-mt.js" --pattern "slicer-mt.wasm" \
+              --dir public/wasm/pancake
+            test -s public/wasm/pancake/slicer-mt.js
+            test -s public/wasm/pancake/slicer-mt.wasm
+            echo "Downloaded validated Pancake engine release $TAG"
+          else
+            echo "Pancake engine release $TAG is not available yet; non-planar slicing will remain disabled."
+          fi
       - name: Build
         run: npm run build
       - name: Configure Pages
