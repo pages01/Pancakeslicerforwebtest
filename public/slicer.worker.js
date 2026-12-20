@@ -178,7 +178,7 @@ async function sliceModel(message) {
         nonplanar_wave_pattern: String(settings.wavePattern || "waves"),
         nonplanar_wave_direction: Number(settings.waveDirection ?? 45),
         nonplanar_head: "flashforge-ad5m",
-        nonplanar_head_snapshot: JSON.stringify(await loadAd5mHeadSnapshot()),
+        nonplanar_head_snapshot: await loadAd5mHeadSnapshot(),
         nonplanar_collision_check: settings.collisionCheck === "warn" ? "warn" : "block",
         nonplanar_repair_iterations: 3
       });
