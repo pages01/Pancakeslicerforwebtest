@@ -322,7 +322,8 @@ async function sliceModel(message) {
     manifest.instances = Array.from({ length: copyCount }, (_, index) => {
       const column = index % columns;
       const row = Math.floor(index / columns);
-      const shiftX = (column - (columns - 1) / 2) * ((bounds.maxX - bounds.minX) + copySpacing);
+      const countInRow = Math.min(columns, copyCount - row * columns);
+      const shiftX = (column - (countInRow - 1) / 2) * ((bounds.maxX - bounds.minX) + copySpacing);
       const shiftY = ((rows - 1) / 2 - row) * ((bounds.maxY - bounds.minY) + copySpacing);
       return {
         id: "instance-" + index,
