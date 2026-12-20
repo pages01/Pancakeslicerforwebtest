@@ -26,6 +26,7 @@ type SliceSettings = {
   nozzle: number;
   infill: number;
   material: string;
+  nonplanarMode: string;
 };
 
 export default function App() {
@@ -53,6 +54,7 @@ export default function App() {
   const [infill, setInfill] = useState(15);
   const [material, setMaterial] = useState("PLA");
   const [quality, setQuality] = useState("Standard");
+  const [nonplanarMode, setNonplanarMode] = useState("off");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -332,7 +334,7 @@ export default function App() {
     setNotice("Preparing the browser slicing engine…");
     try {
       const buffer = await file.arrayBuffer();
-      const settings: SliceSettings = { layerHeight, nozzle, infill, material };
+      const settings: SliceSettings = { layerHeight, nozzle, infill, material, nonplanarMode };
       worker.postMessage({
         type: "slice",
         model: buffer,
@@ -465,15 +467,15 @@ export default function App() {
           ) : <div className="no-model">No model imported</div>}
           <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
           <label className="field-label">Printer profile
-            <select defaultValue="generic"><option value="generic">Generic FDM · 220 × 220 × 220 mm</option></select>
+            <select defaultValue="generic"><option value="generic">Generic planar · 220 × 220 × 220 mm</option></select>
           </label>
           <div className="profile-warning">
             <TriangleAlert size={15} />
-            <span>Generic test profile only. The Flashforge Adventurer 5M machine profile and its start/end G-code are not loaded yet. Do not send this output to a printer yet.</span>
+            <span>Flat mode still uses a generic test profile. Non-planar mode loads the bundled Flashforge Adventurer 5M 0.4 mm machine and PLA/PETG profiles; its print-head envelope is an uncalibrated estimate.</span>
           </div>
           <label className="field-label">Material
             <select value={material} onChange={(event) => setMaterial(event.target.value)}>
-              <option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option>
+              <option>PLA</option><option>PETG</option><option disabled={nonplanarMode !== "off"}>ABS · planar only</option><option disabled={nonplanarMode !== "off"}>TPU · planar only</option>
             </select>
           </label>
           <label className="field-label">Quality
@@ -486,13 +488,33 @@ export default function App() {
             </select>
           </label>
           <div className="range-field"><div><span>Layer height</span><b>{layerHeight.toFixed(2)} mm</b></div>
-            <input type="range" min="0.08" max="0.32" step="0.01" value={layerHeight} onChange={(event) => setLayerHeight(Number(event.target.value))} />
+            <input type="range" min="0.08" max="0.28" step="0.01" value={Math.min(layerHeight, 0.28)} onChange={(event) => setLayerHeight(Number(event.target.value))} />
           </div>
-          <div className="range-field"><div><span>Nozzle diameter</span><b>{nozzle.toFixed(1)} mm</b></div>
-            <input type="range" min="0.2" max="1.0" step="0.1" value={nozzle} onChange={(event) => setNozzle(Number(event.target.value))} />
+          <div className="range-field"><div><span>Nozzle diameter</span><b>{nonplanarMode === "off" ? nozzle.toFixed(1) + " mm" : "0.4 mm · AD5M profile"}</b></div>
+            <input type="range" min="0.2" max="1.0" step="0.1" value={nozzle} disabled={nonplanarMode !== "off"} onChange={(event) => setNozzle(Number(event.target.value))} />
           </div>
           <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
             <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
+          </div>
+          <div className="section-title settings-title"><span>NON-PLANAR SLICING</span><span className="mode-tag">PANCAKE</span></div>
+          <label className="field-label">Slicing mode
+            <select value={nonplanarMode} onChange={(event) => setNonplanarMode(event.target.value)}>
+              <option value="off">Flat layers · standard</option>
+              <option value="auto">Auto · choose suitable curved mode</option>
+              <option value="nonplanar_top">Curved tops</option>
+              <option value="smooth_morph">Smooth morph · domes and lids</option>
+              <option value="slant">Slant · directional layers</option>
+              <option value="conformal_layers">Conformal layers · experimental</option>
+            </select>
+          </label>
+          <div className={nonplanarMode === "off" ? "nonplanar-warning" : "nonplanar-warning nonplanar-warning-active"}>
+            <TriangleAlert size={16} />
+            <div>
+              <strong>{nonplanarMode === "off" ? "Planar slicing selected" : "Experimental non-planar slicing selected"}</strong>
+              <span>{nonplanarMode === "off"
+                ? "Flat layers use the standard browser engine. Pancake modes route the job to the separate non-planar WebAssembly engine."
+                : "Uses the Pancake engine, AD5M 0.4 mm machine profile and a stock-toolhead envelope marked UNCALIBRATED by its source. Export is set to block on detected collisions, but the estimated model is not proof of clearance. Do not print until the head geometry is measured and verified."}</span>
+            </div>
           </div>
           {tab === "preview" && previewSummary && (
             <div className="preview-summary">
@@ -501,12 +523,7 @@ export default function App() {
               <span>{previewSummary.zLevels.toLocaleString()} distinct Z levels · {previewSummary.segmentCount.toLocaleString()} total moves</span>
             </div>
           )}
-          <div className="nonplanar-warning">
-            <TriangleAlert size={16} />
-            <div><strong>Pancake non-planar engine not connected yet</strong>
-              <span>This build now uses a real OrcaSlicer WASM engine for standard planar slicing. Curved, conformal, slanted and wave toolpaths need Pancake’s separate C++ modifications; they are not being faked.</span>
-            </div>
-          </div>
+
           {busy && (
             <div className="slice-progress">
               <div><span>SLICING</span><b>{sliceProgress}%</b></div>

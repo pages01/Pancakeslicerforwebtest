@@ -1,46 +1,72 @@
-/* Browser-side OrcaSlicer WASM bridge.
- * Engine: Hiosdra/OrcaWasm, immutable v2.4.2 patch 29 release.
- * The engine is downloaded once by the browser and runs locally.
+/* Browser-side slicer bridge. Flat mode uses the pinned Orca WASM engine;
+ * non-planar modes use the separately compiled PancakeSlicer engine.
  */
-const ENGINE_BASE = new URL("wasm/orca/", self.location.href).href;
-const ENGINE_SCRIPT = ENGINE_BASE + "slicer-mt.js";
-const ENGINE_WASM = ENGINE_BASE + "slicer-mt.wasm";
-let enginePromise = null;
+const ENGINE_DIRS = { orca: "wasm/orca/", pancake: "wasm/pancake/" };
+const enginePromises = Object.create(null);
 let slicing = false;
 
 function send(message, transfer) {
   self.postMessage(message, transfer || []);
 }
 
-function loadEngine() {
+function loadEngine(engineKind = "orca") {
   if (!self.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
     return Promise.reject(new Error(
       "This browser page is not cross-origin isolated. Open the HTTPS GitHub Pages site, allow its service worker, and reload. The slicer needs SharedArrayBuffer for its threaded WASM engine."
     ));
   }
-  if (!enginePromise) {
-    enginePromise = new Promise((resolve, reject) => {
-      try {
-        self.importScripts(ENGINE_SCRIPT);
-        const api = self.OneSlicerEngine;
-        if (!api || typeof api.createEngine !== "function") {
-          reject(new Error("The OrcaSlicer WASM release did not expose its engine API."));
-          return;
-        }
-        api.createEngine({
-          runtime: {
-            locateFile: (path) => path.endsWith(".wasm") ? ENGINE_WASM : ENGINE_BASE + path
-          }
-        }).then(resolve).catch(reject);
-      } catch (error) {
-        reject(error);
+  const directory = ENGINE_DIRS[engineKind];
+  if (!directory) return Promise.reject(new Error("Unknown slicing engine: " + engineKind));
+  if (!enginePromises[engineKind]) {
+    const engineBase = new URL(directory, self.location.href).href;
+    const engineScript = engineBase + "slicer-mt.js";
+    const engineWasm = engineBase + "slicer-mt.wasm";
+    enginePromises[engineKind] = (async () => {
+      const check = await fetch(engineScript, { method: "HEAD", cache: "no-store" });
+      if (!check.ok) {
+        throw new Error(engineKind === "pancake"
+          ? "The Pancake non-planar WebAssembly engine is not deployed yet. Flat slicing remains available."
+          : "The standard OrcaSlicer WebAssembly engine could not be found.");
       }
-    }).catch((error) => {
-      enginePromise = null;
+      self.importScripts(engineScript);
+      const api = self.OneSlicerEngine;
+      if (!api || typeof api.createEngine !== "function") {
+        throw new Error("The " + engineKind + " WebAssembly release did not expose its engine API.");
+      }
+      return api.createEngine({
+        runtime: {
+          locateFile: (path) => path.endsWith(".wasm") ? engineWasm : engineBase + path
+        }
+      });
+    })().catch((error) => {
+      delete enginePromises[engineKind];
       throw error;
     });
   }
-  return enginePromise;
+  return enginePromises[engineKind];
+}
+
+async function loadAd5mMachineProfile() {
+  const url = new URL("profiles/flashforge-ad5m-0.4.json", self.location.href);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("The Flashforge Adventurer 5M printer profile could not be loaded.");
+  const profile = await response.json();
+  if (profile.schema !== "pancakeslicer.browser-printer-profile.v1" ||
+      !profile.printer?.settings || !profile.process?.settings || !profile.filaments) {
+    throw new Error("The bundled Flashforge Adventurer 5M profile is invalid.");
+  }
+  return profile;
+}
+
+async function loadAd5mHeadSnapshot() {
+  const url = new URL("profiles/nonplanar/flashforge-ad5m-snapshot.json", self.location.href);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("The Flashforge Adventurer 5M non-planar head snapshot could not be loaded.");
+  const snapshot = await response.json();
+  if (snapshot.reference !== "flashforge-ad5m" || snapshot.envelope?.calibrated !== false) {
+    throw new Error("The AD5M head snapshot failed its identity or calibration-state check.");
+  }
+  return JSON.stringify(snapshot);
 }
 
 function getTemperatures(material) {
@@ -55,12 +81,15 @@ async function sliceModel(message) {
   slicing = true;
   let session = null;
   try {
-    send({ type: "slice-stage", message: "Loading OrcaSlicer WebAssembly engine…" });
-    const engine = await loadEngine();
+    const settings = message.settings || {};
+    const nonplanarMode = String(settings.nonplanarMode || "off");
+    const isNonplanar = nonplanarMode !== "off";
+    const engineKind = isNonplanar ? "pancake" : "orca";
+    send({ type: "slice-stage", message: "Loading " + (isNonplanar ? "Pancake non-planar" : "OrcaSlicer") + " WebAssembly engine…" });
+    const engine = await loadEngine(engineKind);
     send({ type: "slice-stage", message: "Preparing printer and material settings…" });
     session = await engine.createSession();
 
-    const settings = message.settings || {};
     const temps = getTemperatures(settings.material || "PLA");
     const config = {
       bed_size_x: 220,
@@ -78,6 +107,29 @@ async function sliceModel(message) {
       nozzle_temperature: temps.nozzle,
       bed_temperature: temps.bed
     };
+    if (isNonplanar) {
+      const profile = await loadAd5mMachineProfile();
+      const filament = profile.filaments[settings.material];
+      if (!filament?.settings) {
+        throw new Error("The bundled AD5M profile has matching filament presets for PLA and PETG only.");
+      }
+      Object.assign(config, profile.printer.settings, profile.process.settings, filament.settings);
+      Object.assign(config, {
+        bed_size_x: 220,
+        bed_size_y: 220,
+        printable_height: 220,
+        nozzle_diameter: ["0.4"],
+        layer_height: Number(settings.layerHeight || 0.2),
+        initial_layer_print_height: Number(settings.layerHeight || 0.2),
+        sparse_infill_density: String(settings.infill ?? 15) + "%",
+        filament_type: settings.material,
+        nonplanar_mode: nonplanarMode,
+        nonplanar_head: "flashforge-ad5m",
+        nonplanar_head_snapshot: await loadAd5mHeadSnapshot(),
+        nonplanar_collision_check: "block",
+        nonplanar_repair_iterations: 3
+      });
+    }
     await session.init(new TextEncoder().encode(JSON.stringify(config)));
 
     let meshBytes = new Uint8Array(message.model);
@@ -92,6 +144,7 @@ async function sliceModel(message) {
       throw new Error("The model did not convert into a valid STL mesh.");
     }
 
+    const plateOffset = isNonplanar ? 0 : 110;
     const manifest = {
       schemaVersion: "0.7.0",
       plates: [{ id: "plate-0", label: "Plate 1", index: 0 }],
@@ -107,8 +160,8 @@ async function sliceModel(message) {
         plateId: "plate-0",
         transform: {
           matrix: [
-            1, 0, 0, 110,
-            0, 1, 0, 110,
+            1, 0, 0, plateOffset,
+            0, 1, 0, plateOffset,
             0, 0, 1, 0,
             0, 0, 0, 1
           ]
@@ -117,7 +170,9 @@ async function sliceModel(message) {
       modifierVolumes: []
     };
     await session.setObjects(meshBytes, manifest);
-    send({ type: "slice-stage", message: "Slicing model with OrcaSlicer…" });
+    send({ type: "slice-stage", message: isNonplanar
+      ? "Slicing with PancakeSlicer non-planar engine…"
+      : "Slicing model with OrcaSlicer…" });
     const result = await session.slice({
       schemaVersion: "0.7.0",
       plateSelection: "selected",
