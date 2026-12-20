@@ -68,11 +68,11 @@ function hasVariableHeightExtrusion(gcode) {
   let eAbsolute = true;
   let variableHeightMoves = 0;
   const zValues = new Set();
-  const tokenPattern = /([A-Z])\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)/gi;
-  for (const raw of gcode.split(/\\r?\\n/)) {
+  const tokenPattern = /([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/gi;
+  for (const raw of gcode.split(/\r?\n/)) {
     const line = raw.split(";")[0].trim();
     if (!line) continue;
-    const command = line.match(/^([GMT]\\d+)/i)?.[1]?.toUpperCase();
+    const command = line.match(/^([GMT]\d+)/i)?.[1]?.toUpperCase();
     if (!command) continue;
     const values = new Map();
     for (const match of line.slice(command.length).matchAll(tokenPattern)) {
@@ -182,10 +182,10 @@ async function main() {
     if (!asset) throw new Error("Pancake returned no G-code asset for the curved dome.");
     const bytes = await session.getAsset(asset.id);
     const gcode = new TextDecoder().decode(bytes);
-    if (gcode.length < 1000 || !/\\nG1\\s/.test("\\n" + gcode)) {
+    if (gcode.length < 1000 || !/\nG1\s/.test("\n" + gcode)) {
       throw new Error("Pancake returned empty or invalid G-code.");
     }
-    if (!/nonplanar_mode\\s*=\\s*nonplanar_top/i.test(gcode)) {
+    if (!/nonplanar_mode\s*=\s*nonplanar_top/i.test(gcode)) {
       throw new Error("The generated G-code does not record nonplanar_top mode.");
     }
     const motion = hasVariableHeightExtrusion(gcode);
