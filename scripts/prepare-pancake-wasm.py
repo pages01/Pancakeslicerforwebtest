@@ -78,6 +78,30 @@ ln -s "$PANCAKE_ENGINE_SOURCE" orca"""
     )
     build_script.write_text(build_text, encoding="utf-8")
 
+    # OrcaWasm's upstream patcher rewrites WallToolPaths.cpp after the engine
+    # checkout is prepared. Re-apply the Emscripten size_t fix immediately
+    # after that patcher, so the actual source compiled by Ninja is corrected.
+    patcher_anchor = "python3 patches/apply.py\\n)"
+    patcher_hook = """python3 patches/apply.py
+# Emscripten has a 32-bit size_t while coord_t is 64-bit. The upstream
+# patcher rewrites this file, so apply the size_t-safe saturation after it.
+python3 - <<'PY'
+from pathlib import Path
+path = Path("orca/src/libslic3r/Arachne/WallToolPaths.cpp")
+old = "    const size_t max_bead_count = (inset_count < std::numeric_limits<coord_t>::max() / 2) ? 2 * inset_count : std::numeric_limits<coord_t>::max();"
+new = "    const size_t max_bead_count = inset_count <= std::numeric_limits<size_t>::max() / 2 ? 2 * inset_count : std::numeric_limits<size_t>::max();"
+text = path.read_text(encoding="utf-8")
+if text.count(old) != 1:
+    raise SystemExit(f"Expected one Arachne bead-count expression after OrcaWasm patching, found {text.count(old)}")
+path.write_text(text.replace(old, new, 1), encoding="utf-8")
+print("[pancake-wasm-patch] applied Emscripten-safe Arachne size_t limit")
+PY
+)"""
+    if build_text.count(patcher_anchor) != 1:
+        raise SystemExit("Could not locate the OrcaWasm source patcher hook")
+    build_text = build_text.replace(patcher_anchor, patcher_hook, 1)
+    build_script.write_text(build_text, encoding="utf-8")
+
     # Current Pancake Thread.cpp still calls Linux thread-name APIs that
     # Emscripten does not implement. Add a no-op implementation for WASM.
     thread_cpp = engine / "src/libslic3r/Thread.cpp"
