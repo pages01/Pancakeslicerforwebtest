@@ -393,6 +393,10 @@ export default function App() {
           <label className="field-label">Printer profile
             <select defaultValue="generic"><option value="generic">Generic FDM · 220 × 220 × 220 mm</option></select>
           </label>
+          <div className="profile-warning">
+            <TriangleAlert size={15} />
+            <span>Generic test profile only. The Flashforge Adventurer 5M machine profile and its start/end G-code are not loaded yet. Do not send this output to a printer yet.</span>
+          </div>
           <label className="field-label">Material
             <select value={material} onChange={(event) => setMaterial(event.target.value)}>
               <option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option>
@@ -432,7 +436,7 @@ export default function App() {
             {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
             {busy ? "Slicing…" : "Slice plate"}<span>›</span>
           </button>
-          <div className="panel-foot"><ShieldCheck size={13} /> Model data is processed in this browser</div>
+          <div className="panel-foot"><ShieldCheck size={13} /> Model data is processed in this browser · <a href={import.meta.env.BASE_URL + "wasm/orca/NOTICE.md"} target="_blank" rel="noreferrer">engine notices</a></div>
         </aside>
       </div>
       <div className="toast">
