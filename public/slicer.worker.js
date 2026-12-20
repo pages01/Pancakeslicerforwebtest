@@ -2,6 +2,7 @@
  * non-planar modes use the separately compiled PancakeSlicer engine.
  */
 const ENGINE_DIRS = { orca: "wasm/orca/", pancake: "wasm/pancake/" };
+importScripts(new URL("gcode-interlocking.js", self.location.href).href);
 const enginePromises = Object.create(null);
 let slicing = false;
 
@@ -129,6 +130,9 @@ async function sliceModel(message) {
     const settings = message.settings || {};
     const nonplanarMode = String(settings.nonplanarMode || "off");
     const isNonplanar = nonplanarMode !== "off";
+    if (settings.interlockingPerimeters && isNonplanar) {
+      throw new Error("Brick Layers currently supports flat planar G-code only. Switch to Flat layers before enabling it.");
+    }
     const engineKind = isNonplanar ? "pancake" : "orca";
     send({ type: "slice-stage", message: "Loading " + (isNonplanar ? "Pancake non-planar" : "OrcaSlicer") + " WebAssembly engine…" });
     const engine = await loadEngine(engineKind);
@@ -278,18 +282,40 @@ async function sliceModel(message) {
       }
     }
 
+    let finalBytes = bytes;
+    let postProcessReport;
+    if (settings.interlockingPerimeters) {
+      send({ type: "slice-stage", message: "Applying experimental Brick Layers perimeter interlocking…" });
+      const processor = self.PancakeBrickLayers;
+      if (!processor || typeof processor.processGcode !== "function") {
+        throw new Error("The Brick Layers post-processor did not load. No G-code was exported.");
+      }
+      const processed = processor.processGcode(new TextDecoder().decode(bytes), {
+        layerHeight: Number(settings.layerHeight || 0.2),
+        nozzle: Number(settings.nozzle || 0.4),
+        bottomLayers: Number(settings.bottomLayers ?? 1),
+        topLayers: Number(settings.topLayers ?? 1)
+      });
+      if (!processed.ok || !processed.modified || typeof processed.gcode !== "string") {
+        throw new Error("Brick Layers stopped safely: " + (processed.reason || "the processor did not produce validated G-code") + " The original G-code was not exported.");
+      }
+      finalBytes = new TextEncoder().encode(processed.gcode);
+      postProcessReport = processed.report;
+    }
+
     const safeName = String(message.fileName || "model")
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
       .replace(/\.[^.]+$/, "");
-    const gcode = new Uint8Array(bytes.byteLength);
-    gcode.set(bytes);
+    const gcode = new Uint8Array(finalBytes.byteLength);
+    gcode.set(finalBytes);
     send({
       type: "slice-result",
       fileName: safeName + ".gcode",
       gcode: gcode.buffer,
       bedOriginX: bedOrigin,
       bedOriginY: bedOrigin,
-      statistics: plate.statistics || {}
+      statistics: plate.statistics || {},
+      postProcessReport
     }, [gcode.buffer]);
   } finally {
     if (session && typeof session.dispose === "function") {
