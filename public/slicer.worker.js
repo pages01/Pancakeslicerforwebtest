@@ -22,11 +22,14 @@ function loadEngine(engineKind = "orca") {
     const engineScript = engineBase + "slicer-mt.js";
     const engineWasm = engineBase + "slicer-mt.wasm";
     enginePromises[engineKind] = (async () => {
-      const check = await fetch(engineScript, { method: "HEAD", cache: "no-store" });
-      if (!check.ok) {
+      const [scriptCheck, wasmCheck] = await Promise.all([
+        fetch(engineScript, { method: "HEAD", cache: "no-store" }),
+        fetch(engineWasm, { method: "HEAD", cache: "no-store" })
+      ]);
+      if (!scriptCheck.ok || !wasmCheck.ok) {
         throw new Error(engineKind === "pancake"
           ? "The Pancake non-planar WebAssembly engine is not deployed yet. Flat slicing remains available."
-          : "The standard OrcaSlicer WebAssembly engine could not be found.");
+          : "The standard OrcaSlicer WebAssembly engine files could not be found.");
       }
       self.importScripts(engineScript);
       const api = self.OneSlicerEngine;
@@ -292,12 +295,34 @@ self.onmessage = async (event) => {
   const message = event.data || {};
   if (message.type === "status") {
     const isolated = self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined";
+    let planarReady = false;
+    let nonplanarReady = false;
+    if (isolated) {
+      const probe = async (kind) => {
+        const base = new URL(ENGINE_DIRS[kind], self.location.href);
+        const files = await Promise.all(["slicer-mt.js", "slicer-mt.wasm"].map(async (file) => {
+          try {
+            const response = await fetch(new URL(file, base), { method: "HEAD", cache: "no-store" });
+            return response.ok;
+          } catch (_) {
+            return false;
+          }
+        }));
+        return files.every(Boolean);
+      };
+      [planarReady, nonplanarReady] = await Promise.all([probe("orca"), probe("pancake")]);
+    }
     send({
       type: "engine-status",
-      ready: isolated,
-      message: isolated
-        ? "Browser threads ready · Orca WASM loads on first slice"
-        : "Waiting for browser isolation (SharedArrayBuffer)"
+      ready: planarReady,
+      nonplanarReady,
+      message: !isolated
+        ? "Waiting for browser isolation (SharedArrayBuffer)"
+        : !planarReady
+          ? "OrcaSlicer WASM files are unavailable"
+          : nonplanarReady
+            ? "Planar and Pancake WASM engines available"
+            : "Planar WASM ready · Pancake non-planar engine not deployed yet"
     });
     return;
   }
