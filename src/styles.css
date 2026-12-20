@@ -277,3 +277,19 @@ body{overflow:hidden;overscroll-behavior:none}
 .comparison-view-btn{align-self:flex-start;min-height:30px;padding:5px 9px;border:1px solid #665237;border-radius:5px;background:#28231c;color:#edc184;font-size:9px;font-weight:650;cursor:pointer}
 .comparison-view-btn:hover{background:#352b1e;border-color:#9b7542}
 @media(max-width:850px){.comparison-view-btn{min-height:38px;font-size:10px}}
+
+/* Model transform controls */
+.transform-panel{display:flex;flex-direction:column;gap:10px;padding:11px;border:1px solid #39424e;border-radius:8px;background:#1b2028}
+.transform-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#e6ebf2}
+.transform-heading strong{font-size:11px}
+.transform-heading span{font:9px 'DM Mono',monospace;color:#aeb8c5}
+.transform-check{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:10px;color:#aab4c1}
+.transform-check input{accent-color:#d8a45f;width:15px;height:15px}
+.rotation-row{display:grid;grid-template-columns:22px 1fr 48px 1fr;align-items:center;gap:7px;color:#aab4c1;font:10px 'DM Mono',monospace}
+.rotation-row b{text-align:center;color:#e6ebf2}
+.rotation-row button{min-height:32px;border:1px solid #414b58;border-radius:5px;background:#252c35;color:#e4e9ef;font-size:10px;cursor:pointer}
+.rotation-row button:hover{border-color:#a47a45;color:#f0c184}
+.auto-orient-btn{display:flex;align-items:center;justify-content:center;gap:7px;min-height:38px;border:1px solid #665237;border-radius:6px;background:#28231c;color:#edc184;font-size:10px;font-weight:650;cursor:pointer}
+.auto-orient-btn.active{background:#3a3022;border-color:#b58a50}
+.transform-note{margin:0;color:#8f9aa8;font-size:9px;line-height:1.5}
+@media(max-width:850px){.transform-panel{padding:12px}.rotation-row button{min-height:40px;font-size:11px}.auto-orient-btn{min-height:44px;font-size:11px}.transform-note{font-size:10px}}
