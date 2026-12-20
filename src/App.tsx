@@ -504,7 +504,10 @@ export default function App() {
           ) : <div className="no-model">No model imported</div>}
           <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
           <label className="field-label">Printer profile
-            <select defaultValue="generic"><option value="generic">Generic planar · 220 × 220 × 220 mm</option></select>
+            <select value={nonplanarMode === "off" ? "generic" : "ad5m"} disabled>
+              <option value="generic">Generic planar · 220 × 220 × 220 mm</option>
+              <option value="ad5m">Flashforge Adventurer 5M · 0.4 mm nozzle</option>
+            </select>
           </label>
           <div className="profile-warning">
             <TriangleAlert size={15} />
