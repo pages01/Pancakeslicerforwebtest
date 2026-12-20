@@ -155,7 +155,7 @@ export default function App() {
           try {
             const parsed = buildGCodePreview(
               gcodeText, 220, 220,
-              Number(message.bedOriginX ?? 110), Number(message.bedOriginY ?? 110)
+              Number(message.bedOriginX ?? 0), Number(message.bedOriginY ?? 0)
             );
             const view = sceneRef.current;
             if (parsed && view) {
@@ -183,8 +183,8 @@ export default function App() {
             summary,
             gcodeUrl: url,
             gcode: gcodeText,
-            bedOriginX: Number(message.bedOriginX ?? 110),
-            bedOriginY: Number(message.bedOriginY ?? 110),
+            bedOriginX: Number(message.bedOriginX ?? 0),
+            bedOriginY: Number(message.bedOriginY ?? 0),
             sizeKb: Math.max(1, Math.round(blob.size / 1024)),
             ...gcodeStats
           }]);
@@ -197,8 +197,8 @@ export default function App() {
             new TextDecoder().decode(message.gcode),
             220,
             220,
-            Number(message.bedOriginX ?? 110),
-            Number(message.bedOriginY ?? 110)
+            Number(message.bedOriginX ?? 0),
+            Number(message.bedOriginY ?? 0)
           );
           const view = sceneRef.current;
           if (parsed && view) {
@@ -592,8 +592,8 @@ export default function App() {
       result.gcode,
       220,
       220,
-      Number(result.bedOriginX ?? 110),
-      Number(result.bedOriginY ?? 110)
+      Number(result.bedOriginX ?? 0),
+      Number(result.bedOriginY ?? 0)
     );
     const view = sceneRef.current;
     if (!parsed || !view) {
@@ -769,18 +769,17 @@ export default function App() {
           ) : <div className="no-model">No model imported</div>}
           <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
           <label className="field-label">Printer profile
-            <select value={nonplanarMode === "off" ? "generic" : "ad5m"} disabled>
-              <option value="generic">Generic planar · 220 × 220 × 220 mm</option>
+            <select value="ad5m" disabled>
               <option value="ad5m">Flashforge Adventurer 5M · 0.4 mm nozzle</option>
             </select>
           </label>
           <div className="profile-warning">
             <TriangleAlert size={15} />
-            <span>Flat mode still uses a generic test profile. Non-planar mode loads the bundled Flashforge Adventurer 5M 0.4 mm machine and PLA/PETG profiles; its print-head envelope is an uncalibrated estimate.</span>
+            <span>Both planar and non-planar slicing use the bundled Adventurer 5M 0.4 mm machine and PLA/PETG presets. The non-planar print-head envelope is uncalibrated, so its collision check is an estimate rather than proof of physical clearance.</span>
           </div>
           <label className="field-label">Material
             <select value={material} onChange={(event) => setMaterial(event.target.value)}>
-              <option>PLA</option><option>PETG</option><option disabled={nonplanarMode !== "off"}>ABS · planar only</option><option disabled={nonplanarMode !== "off"}>TPU · planar only</option>
+              <option>PLA</option><option>PETG</option><option disabled>ABS · profile not included</option><option disabled>TPU · profile not included</option>
             </select>
           </label>
           <label className="field-label">Quality
@@ -795,8 +794,8 @@ export default function App() {
           <div className="range-field"><div><span>Layer height</span><b>{layerHeight.toFixed(2)} mm</b></div>
             <input type="range" min="0.08" max="0.28" step="0.01" value={Math.min(layerHeight, 0.28)} onChange={(event) => setLayerHeight(Number(event.target.value))} />
           </div>
-          <div className="range-field"><div><span>Nozzle diameter</span><b>{nonplanarMode === "off" ? nozzle.toFixed(1) + " mm" : "0.4 mm · AD5M profile"}</b></div>
-            <input type="range" min="0.2" max="1.0" step="0.1" value={nozzle} disabled={nonplanarMode !== "off"} onChange={(event) => setNozzle(Number(event.target.value))} />
+          <div className="range-field"><div><span>Nozzle diameter</span><b>0.4 mm · AD5M profile</b></div>
+            <input type="range" min="0.4" max="0.4" step="0.1" value={0.4} disabled />
           </div>
           <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
             <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
