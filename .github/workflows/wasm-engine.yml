@@ -1,0 +1,35 @@
+name: Build PancakeSlicer WebAssembly engine
+on:
+  push:
+    branches: [wasm-engine-integration]
+    paths:
+      - ".github/workflows/wasm-engine.yml"
+      - "wasm/**"
+      - ".gitmodules"
+      - "upstream"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out port and pinned upstream source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+      - name: Build native dependency stack for WebAssembly and compile slicer
+        env:
+          BUILD_JOBS: 2
+        run: bash wasm/build-engine.sh
+      - name: Upload WebAssembly engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: pancakeslicer-engine-wasm
+          path: build/wasm-artifact/
+          if-no-files-found: error
