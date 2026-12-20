@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "download:engine": "bash scripts/download-engine.sh"
+    "download:engine": "bash scripts/download-engine.sh",
+    "test:brick-layers": "node scripts/test-brick-layers.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
