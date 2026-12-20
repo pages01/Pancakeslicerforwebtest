@@ -10,6 +10,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { parseDrc, encodeBinaryStl } from "./draco";
+import { transformObjectToStl } from "./modelTransforms";
 
 type ModelInfo = { name: string; size: string; vertices: number };
 const SAMPLE_MODELS = [
@@ -88,6 +89,7 @@ export default function App() {
   const workerRef = useRef<Worker | null>(null);
   const toolpathRef = useRef<THREE.Group | null>(null);
   const modelFileRef = useRef<File | null>(null);
+  const sourceModelRef = useRef<THREE.Object3D | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [fileName, setFileName] = useState("");
   const [engine, setEngine] = useState("Checking browser support…");
@@ -101,6 +103,15 @@ export default function App() {
   const [layerHeight, setLayerHeight] = useState(0.20);
   const [nozzle, setNozzle] = useState(0.4);
   const [infill, setInfill] = useState(15);
+  const [scaleUniform, setScaleUniform] = useState(100);
+  const [scaleX, setScaleX] = useState(100);
+  const [scaleY, setScaleY] = useState(100);
+  const [scaleZ, setScaleZ] = useState(100);
+  const [uniformScale, setUniformScale] = useState(true);
+  const [rotationX, setRotationX] = useState(0);
+  const [rotationY, setRotationY] = useState(0);
+  const [rotationZ, setRotationZ] = useState(0);
+  const [autoOrient, setAutoOrient] = useState(false);
   const [material, setMaterial] = useState("PLA");
   const [quality, setQuality] = useState("Standard");
   const [nonplanarMode, setNonplanarMode] = useState("off");
@@ -385,9 +396,70 @@ export default function App() {
     fitView();
   }, [tab, previewSummary]);
 
-  const importFile = async (file: File) => {
+  const viewModel = () => Boolean(sceneRef.current);
+  const viewRemoveToolpath = () => {
+    const view = sceneRef.current;
+    if (!view || !toolpathRef.current) return;
+    view.scene.remove(toolpathRef.current);
+    toolpathRef.current.traverse((item) => {
+      if (item instanceof THREE.LineSegments) {
+        item.geometry.dispose();
+        const material = item.material;
+        if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+        else material.dispose();
+      }
+    });
+    toolpathRef.current = null;
+  };
+
+  const rebuildTransformedModel = (source: THREE.Object3D) => {
     const view = sceneRef.current;
     if (!view) return;
+    try {
+      const transformed = transformObjectToStl(source, {
+        scaleX: scaleX / 100, scaleY: scaleY / 100, scaleZ: scaleZ / 100,
+        rotationX, rotationY, rotationZ, autoOrient
+      });
+      const geometry = new STLLoader().parse(transformed.buffer.slice(0));
+      geometry.computeVertexNormals();
+      const preview = new THREE.Mesh(
+        geometry,
+        new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
+      );
+      preview.rotation.x = -Math.PI / 2;
+      preview.castShadow = true;
+      preview.receiveShadow = true;
+      preview.userData.isImported = true;
+      if (view.model) {
+        view.scene.remove(view.model);
+        disposeModel(view.model);
+      }
+      view.scene.add(preview);
+      view.model = preview;
+      const baseName = fileName || "model";
+      modelFileRef.current = new File(
+        [transformed.buffer],
+        baseName.replace(/\\.[^.]+$/, "") + "-transformed.stl",
+        { type: "model/stl" }
+      );
+      setModel({
+        name: baseName,
+        size: [transformed.size.x, transformed.size.y, transformed.size.z].map((value) => value.toFixed(1)).join(" × ") + " mm",
+        vertices: geometry.getAttribute("position")?.count ?? 0
+      });
+      fitView();
+    } catch (error) {
+      setNotice("Could not apply model transforms: " + (error instanceof Error ? error.message : "unknown error"));
+    }
+  };
+
+  useEffect(() => {
+    if (!sourceModelRef.current || busy) return;
+    rebuildTransformedModel(sourceModelRef.current);
+    // Transform controls intentionally regenerate both the viewport mesh and the STL sent to the slicer.
+  }, [scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient]);
+
+  const importFile = async (file: File) => {
     setBusy(true);
     setNotice("Loading model…");
     try {
@@ -396,73 +468,56 @@ export default function App() {
       if (extension === "stl") {
         const geometry = new STLLoader().parse(await file.arrayBuffer());
         geometry.computeVertexNormals();
-        const mesh = new THREE.Mesh(
+        object = new THREE.Mesh(
           geometry,
           new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
         );
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        object = mesh;
       } else if (extension === "obj") {
         object = new OBJLoader().parse(await file.text());
         object.traverse((item) => {
           if (item instanceof THREE.Mesh) {
-            item.material = new THREE.MeshStandardMaterial({
-              color: "#b8c4d4", metalness: 0.18, roughness: 0.48
-            });
-            item.castShadow = true;
-            item.receiveShadow = true;
+            item.material = new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.18, roughness: 0.48 });
           }
         });
       } else {
         setNotice("This build imports STL and OBJ files. Native 3MF project import is not connected yet.");
         return;
       }
-      object.userData.isImported = true;
-      // Slicer input meshes are Z-up; the Three.js workspace is Y-up.
-      // Keep the viewport model aligned with the worker and G-code preview.
-      object.rotation.x = -Math.PI / 2;
-      if (view.model) {
-        view.scene.remove(view.model);
-        disposeModel(view.model);
-      }
+      sourceModelRef.current = object;
+      setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
+      setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
+      modelFileRef.current = file;
+      setModelFileName(file.name);
       if (toolpathRef.current) {
-        view.scene.remove(toolpathRef.current);
-        toolpathRef.current.traverse((item) => {
-          if (item instanceof THREE.LineSegments) {
-            item.geometry.dispose();
-            const material = item.material;
-            if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
-            else material.dispose();
-          }
-        });
-        toolpathRef.current = null;
+        viewRemoveToolpath();
       }
       setPreviewSummary(null);
       setTab("prepare");
-      const bounds = new THREE.Box3().setFromObject(object);
-      const center = bounds.getCenter(new THREE.Vector3());
-      object.position.sub(center);
-      const centered = new THREE.Box3().setFromObject(object);
-      object.position.y -= centered.min.y;
-      view.scene.add(object);
-      view.model = object;
-      const modelBounds = new THREE.Box3().setFromObject(object);
-      const size = modelBounds.getSize(new THREE.Vector3());
-      let vertices = 0;
-      object.traverse((item) => {
-        if (item instanceof THREE.Mesh) {
-          vertices += item.geometry.getAttribute("position")?.count ?? 0;
-        }
+      const transformed = transformObjectToStl(object, {
+        scaleX: 1, scaleY: 1, scaleZ: 1,
+        rotationX: 0, rotationY: 0, rotationZ: 0, autoOrient: false
       });
-      modelFileRef.current = file;
-      setModelFileName(file.name);
+      const geometry = new STLLoader().parse(transformed.buffer.slice(0));
+      geometry.computeVertexNormals();
+      const preview = new THREE.Mesh(
+        geometry,
+        new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
+      );
+      preview.rotation.x = -Math.PI / 2;
+      preview.castShadow = true; preview.receiveShadow = true;
+      preview.userData.isImported = true;
+      if (viewModel()) {
+        const view = sceneRef.current!;
+        if (view.model) { view.scene.remove(view.model); disposeModel(view.model); }
+        view.scene.add(preview); view.model = preview;
+      }
+      modelFileRef.current = new File([transformed.buffer], file.name.replace(/\\.[^.]+$/, "") + "-transformed.stl", { type: "model/stl" });
       setModel({
         name: file.name,
-        size: [size.x, size.y, size.z].map((value) => value.toFixed(1)).join(" × ") + " mm",
-        vertices
+        size: [transformed.size.x, transformed.size.y, transformed.size.z].map((value) => value.toFixed(1)).join(" × ") + " mm",
+        vertices: geometry.getAttribute("position")?.count ?? 0
       });
-      setNotice("Model loaded. Rotate with touch-drag, pinch to zoom, or use the view controls.");
+      setNotice("Model loaded. Transform controls update both the preview and sliced STL.");
       setPanelOpen(false);
       fitView();
     } catch (error) {
@@ -471,7 +526,6 @@ export default function App() {
       setBusy(false);
     }
   };
-
   const loadSample = async (sample: typeof SAMPLE_MODELS[number]) => {
     if (busy || loadingSample) return;
     setLoadingSample(sample.id);
@@ -644,6 +698,7 @@ export default function App() {
       view.model = undefined;
     }
     modelFileRef.current = null;
+    sourceModelRef.current = null;
     if (toolpathRef.current) {
       view?.scene.remove(toolpathRef.current);
       toolpathRef.current.traverse((item) => {
@@ -785,6 +840,45 @@ export default function App() {
               <button className="icon-btn" onClick={removeModel} title="Remove model">×</button>
             </div>
           ) : <div className="no-model">No model imported</div>}
+          <div className="section-title settings-title"><span>MODEL TRANSFORM</span><span className="mode-tag">PREPARE</span></div>
+          {model && (
+            <section className="transform-panel">
+              <div className="transform-heading"><strong>Scale model</strong><span>{scaleUniform ? scaleUniform + "%" : "Independent axes"}</span></div>
+              <label className="field-label transform-check"><input type="checkbox" checked={uniformScale} onChange={(event) => setUniformScale(event.target.checked)} /> Keep proportions locked</label>
+              {uniformScale ? (
+                <div className="range-field"><div><span>Uniform scale</span><b>{scaleUniform}%</b></div>
+                  <input type="range" min="10" max="300" step="1" value={scaleUniform} onChange={(event) => {
+                    const value = Number(event.target.value);
+                    setScaleUniform(value); setScaleX(value); setScaleY(value); setScaleZ(value);
+                  }} />
+                </div>
+              ) : (
+                <>
+                  {([["X", scaleX, setScaleX], ["Y", scaleY, setScaleY], ["Z", scaleZ, setScaleZ]] as const).map(([axis, value, setter]) => (
+                    <div className="range-field" key={axis}><div><span>{axis} scale</span><b>{value}%</b></div>
+                      <input type="range" min="10" max="300" step="1" value={value} onChange={(event) => setter(Number(event.target.value))} />
+                    </div>
+                  ))}
+                </>
+              )}
+              <div className="transform-heading"><strong>Rotate model</strong><button className="subtle-btn" onClick={() => { setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false); }}>Reset</button></div>
+              {([["X", rotationX, setRotationX], ["Y", rotationY, setRotationY], ["Z", rotationZ, setRotationZ]] as const).map(([axis, value, setter]) => (
+                <div className="rotation-row" key={axis}>
+                  <span>{axis}</span>
+                  <button onClick={() => setter((value - 90 + 360) % 360)} aria-label={"Rotate " + axis + " minus 90 degrees"}>−90°</button>
+                  <b>{value}°</b>
+                  <button onClick={() => setter((value + 90) % 360)} aria-label={"Rotate " + axis + " plus 90 degrees"}>+90°</button>
+                </div>
+              ))}
+              <button className={autoOrient ? "auto-orient-btn active" : "auto-orient-btn"} onClick={() => {
+                setAutoOrient((current) => !current);
+                setNotice(autoOrient ? "Automatic orientation disabled." : "Auto orient will test 90-degree model orientations and choose the lowest bounding-box height.");
+              }}>
+                <Sparkles size={14} /> {autoOrient ? "Auto orient enabled" : "Auto orient · minimize height"}
+              </button>
+              <p className="transform-note">Transforms are baked into the STL sent to the slicer. Auto orient tests axis-aligned 90° positions; it is a fast height heuristic, not a support-aware orientation solver.</p>
+            </section>
+          )}
           <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
           <label className="field-label">Printer profile
             <select value="ad5m" disabled>
