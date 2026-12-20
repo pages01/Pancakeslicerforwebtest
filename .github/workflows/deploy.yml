@@ -45,13 +45,39 @@ jobs:
             exit 0
           fi
           mkdir -p public/wasm/pancake
+          CHECK_DIR="$RUNNER_TEMP/pancake-release-check"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir -p "$CHECK_DIR"
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --pattern "slicer-mt.js" --pattern "slicer-mt.wasm" \
-              --dir public/wasm/pancake
-            test -s public/wasm/pancake/slicer-mt.js
-            test -s public/wasm/pancake/slicer-mt.wasm
-            echo "Downloaded validated Pancake engine release $TAG"
+              --pattern "BUILD-INFO.txt" --dir "$CHECK_DIR"
+            if grep -q '^nonplanar-curved-toolpath-smoke-test=passed      - name: Build
+        run: npm run build
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
+ "$CHECK_DIR/BUILD-INFO.txt"; then
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --pattern "slicer-mt.js" --pattern "slicer-mt.wasm" \
+                --dir public/wasm/pancake
+              test -s public/wasm/pancake/slicer-mt.js
+              test -s public/wasm/pancake/slicer-mt.wasm
+              echo "Downloaded Pancake engine release $TAG after curved-toolpath regression passed"
+            else
+              echo "The Pancake release exists but has no passing curved-toolpath marker; keeping non-planar slicing disabled."
+            fi
           else
             echo "Pancake engine release $TAG is not available yet; non-planar slicing will remain disabled."
           fi
