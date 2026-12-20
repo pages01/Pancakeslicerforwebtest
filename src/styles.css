@@ -9,3 +9,204 @@
 .mode-tag{font-size:8px;letter-spacing:.12em;color:#b7a3ef;border:1px solid #54466e;padding:4px 6px;border-radius:4px}
 .nonplanar-warning-active{border-color:#745d39;background:#211d17}
 .nonplanar-warning-active strong{color:#f0c77f}
+
+
+/* Responsive workspace foundation: use the live viewport so browser chrome
+   and safe areas on phones/tablets do not force the canvas off-screen. */
+html,body,#root{width:100%;height:100%;min-width:320px}
+body{overflow:hidden;overscroll-behavior:none}
+.app-shell{height:100dvh;min-height:0;overflow:hidden}
+.workspace{position:relative;min-height:0}
+.mobile-panel-toggle,.mobile-panel-close,.panel-backdrop{display:none}
+
+/* Touch-first controls. Larger targets benefit phones, iPads and touch laptops. */
+@media (pointer:coarse){
+  .icon-btn,.view-tools button,.rail-btn,.subtle-btn{min-width:40px;min-height:40px}
+  .field-label select{min-height:42px;font-size:13px;padding:0 11px}
+  .range-field input{height:24px;min-height:24px}
+  .slice-btn{min-height:46px}
+}
+
+/* Compact phones and portrait tablets: dedicate the whole screen to the model.
+   Settings become a bottom sheet instead of covering the 3D viewport. */
+@media (max-width:850px){
+  .app-shell{height:100dvh;min-height:0}
+  .topbar{
+    height:calc(56px + env(safe-area-inset-top));
+    min-height:calc(56px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) calc(10px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left));
+    gap:8px;
+    position:relative;
+    z-index:10;
+  }
+  .brand{min-width:0;flex:1;gap:8px}
+  .brand-mark{width:32px;height:32px;flex:0 0 32px}
+  .brand strong{font-size:11px;letter-spacing:1px}
+  .brand small{font-size:8px;letter-spacing:1.15px}
+  .top-center{display:none}
+  .top-actions{min-width:0;gap:5px;flex-shrink:0}
+  .mobile-panel-toggle{
+    display:flex;align-items:center;justify-content:center;gap:7px;
+    min-height:42px;padding:0 12px;border:1px solid #604a2d;border-radius:8px;
+    background:#29231b;color:#f0c27b;font-size:12px;font-weight:650;
+    white-space:nowrap;cursor:pointer;touch-action:manipulation
+  }
+  .mobile-panel-toggle:active{background:#3a3022}
+  .header-help{display:none}
+  .profile{width:32px;height:32px}
+  .workspace{grid-template-columns:minmax(0,1fr);min-height:0}
+  .left-rail{display:none}
+  .viewport-column{grid-column:1;min-width:0;min-height:0}
+  .view-toolbar{height:46px;min-height:46px;padding:0 8px}
+  .view-tabs{gap:16px}
+  .view-tabs button{min-width:56px;font-size:12px}
+  .view-tools{gap:2px}
+  .view-tools button{width:38px;height:38px}
+  .viewport{min-height:0;touch-action:pan-x pan-y}
+  .viewport-hint{left:10px;top:10px;font-size:9px}
+  .empty-state{padding:18px}
+  .empty-cube{width:64px;height:64px;margin-bottom:14px}
+  .empty-state h2{font-size:16px}
+  .empty-state p{max-width:290px;font-size:11px;line-height:1.5}
+  .empty-state>span{max-width:280px;font-size:8px;line-height:1.5}
+  .primary-btn{min-height:44px;padding:0 16px;font-size:13px}
+  .bottom-status{height:26px;min-height:26px;padding:0 10px;gap:10px;font-size:8px}
+  .right-panel{
+    position:absolute;z-index:8;left:0;right:0;top:auto;bottom:0;
+    width:100%;height:min(82dvh,760px);max-height:calc(100dvh - 64px);
+    padding:15px calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    border:1px solid #3a424e;border-bottom:0;border-left:0;border-right:0;
+    border-radius:18px 18px 0 0;box-shadow:0 -18px 50px #0009;
+    overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+    transform:translateY(105%);visibility:hidden;pointer-events:none;
+    transition:transform .24s ease,visibility .24s;
+    gap:13px;
+  }
+  .app-shell.panel-open .right-panel{
+    transform:translateY(0);visibility:visible;pointer-events:auto
+  }
+  .panel-backdrop{
+    display:block;position:absolute;inset:0;z-index:7;width:100%;height:100%;
+    padding:0;border:0;background:#050609b8;cursor:pointer;
+    -webkit-tap-highlight-color:transparent
+  }
+  .panel-heading{position:sticky;top:-15px;z-index:3;background:#171a20;padding:8px 0 10px;margin:-8px 0 0}
+  .panel-heading h2{font-size:19px}
+  .mobile-panel-close{display:grid}
+  .desktop-folder-button{display:none}
+  .drop-zone{min-height:88px}
+  .drop-zone strong{font-size:13px}
+  .drop-zone span{font-size:11px}
+  .section-title{font-size:10px}
+  .field-label{font-size:12px;gap:7px}
+  .field-label select{height:44px;font-size:13px}
+  .range-field{gap:8px}
+  .range-field>div{font-size:12px}
+  .range-field b{font-size:12px}
+  .nonplanar-warning,.profile-warning{padding:11px;gap:9px}
+  .nonplanar-warning strong{font-size:12px}
+  .nonplanar-warning span,.profile-warning span{font-size:11px;line-height:1.55}
+  .slice-progress>div:first-child{font-size:10px}
+  .slice-btn{
+    position:sticky;bottom:-14px;z-index:3;flex-shrink:0;
+    min-height:48px;margin:4px -2px 0;
+    box-shadow:0 -10px 18px #171a20
+  }
+  .panel-foot{font-size:10px;padding:10px 0 2px}
+  .toast{
+    left:calc(10px + env(safe-area-inset-left));
+    right:calc(10px + env(safe-area-inset-right));
+    bottom:calc(8px + env(safe-area-inset-bottom));
+    width:auto;max-width:none;padding:9px 11px;font-size:10px;
+    line-height:1.4;z-index:5
+  }
+  .preview-overlay{top:8px;left:8px;right:8px;max-width:calc(100% - 16px);padding:8px 10px}
+  .preview-overlay span{font-size:8px}
+}
+
+/* Very narrow phones: remove nonessential chrome and prevent header/control
+   labels from squeezing the canvas into a thin strip. */
+@media (max-width:390px){
+  .topbar{padding-right:calc(8px + env(safe-area-inset-right));padding-left:calc(8px + env(safe-area-inset-left));gap:5px}
+  .brand-mark{width:29px;height:29px;flex-basis:29px}
+  .brand strong{font-size:10px;letter-spacing:.7px}
+  .brand small{display:none}
+  .mobile-panel-toggle{min-height:40px;padding:0 9px;font-size:11px}
+  .profile{display:none}
+  .view-toolbar{padding:0 5px}
+  .view-tabs{gap:8px}
+  .view-tools button{width:34px;min-width:34px}
+  .viewport-hint{display:none}
+  .bottom-status span:not(:first-child){display:none}
+  .right-panel{padding-left:calc(13px + env(safe-area-inset-left));padding-right:calc(13px + env(safe-area-inset-right))}
+  .toast{font-size:9px}
+}
+
+/* Landscape phones and foldable cover displays: keep the stage usable and
+   allow the controls sheet to grow without hiding the entire model. */
+@media (max-width:850px) and (orientation:landscape){
+  .topbar{height:calc(48px + env(safe-area-inset-top));min-height:calc(48px + env(safe-area-inset-top))}
+  .right-panel{height:min(88dvh,680px);max-height:calc(100dvh - 52px)}
+  .empty-cube{width:48px;height:48px;margin-bottom:8px}
+  .empty-cube svg{width:28px}
+  .empty-state h2{font-size:14px}
+  .empty-state p{margin-bottom:8px}
+}
+
+/* iPad and tablet landscape: preserve a persistent inspector while giving the
+   viewport and larger touch controls enough room. */
+@media (min-width:851px) and (max-width:1100px){
+  .workspace{grid-template-columns:48px minmax(0,1fr) 328px}
+  .right-panel{padding:16px 14px 12px;gap:12px}
+  .field-label{font-size:11px}
+  .field-label select{height:40px;font-size:12px}
+  .range-field>div{font-size:11px}
+  .nonplanar-warning span,.profile-warning span{font-size:10px}
+  .toast{max-width:min(520px,calc(100vw - 410px))}
+}
+
+/* iPad split view and Stage Manager windows can resize at runtime. Keep all
+   grid children shrinkable so the panel never forces horizontal page scroll. */
+@media (min-width:851px){
+  .viewport-column,.right-panel{min-width:0}
+  .right-panel{min-height:0}
+}
+
+/* Foldables with two side-by-side viewport segments (book mode / Duo-style
+   spanning): stage and inspector live on separate physical screens. The hinge
+   gap comes from the browser's viewport-segment environment values. */
+@media (horizontal-viewport-segments:2){
+  .topbar{
+    display:grid;
+    grid-template-columns:minmax(0,env(viewport-segment-width 0 0,50vw)) minmax(0,env(viewport-segment-width 1 0,50vw));
+    column-gap:max(0px,calc(env(viewport-segment-left 1 0,50vw) - env(viewport-segment-right 0 0,50vw)));
+    padding-left:calc(12px + env(safe-area-inset-left));
+    padding-right:calc(12px + env(safe-area-inset-right));
+  }
+  .brand{grid-column:1;min-width:0}
+  .top-center{display:none}
+  .top-actions{grid-column:2;min-width:0;justify-content:flex-end}
+  .mobile-panel-toggle,.mobile-panel-close,.panel-backdrop{display:none!important}
+  .workspace{
+    display:grid;
+    grid-template-columns:minmax(0,env(viewport-segment-width 0 0,50vw)) minmax(0,env(viewport-segment-width 1 0,50vw));
+    column-gap:max(0px,calc(env(viewport-segment-left 1 0,50vw) - env(viewport-segment-right 0 0,50vw)));
+  }
+  .left-rail{display:none}
+  .viewport-column{grid-column:1;min-width:0}
+  .right-panel{
+    grid-column:2;position:relative;inset:auto;width:auto;height:auto;max-height:none;
+    transform:none;visibility:visible;pointer-events:auto;
+    border-radius:0;border-top:0;border-bottom:0;border-right:0;
+    box-shadow:none;padding:16px 14px calc(14px + env(safe-area-inset-bottom));
+    overflow-y:auto;gap:12px
+  }
+  .desktop-folder-button{display:none}
+  .slice-btn{position:sticky;bottom:0;z-index:3}
+  .toast{left:12px;max-width:calc(env(viewport-segment-width 0 0,50vw) - 24px)}
+}
+
+/* Reduced motion is respected throughout the responsive transitions. */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
