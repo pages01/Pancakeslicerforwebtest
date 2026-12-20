@@ -457,7 +457,7 @@ export default function App() {
     if (!sourceModelRef.current || busy) return;
     rebuildTransformedModel(sourceModelRef.current);
     // Transform controls intentionally regenerate both the viewport mesh and the STL sent to the slicer.
-  }, [scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient]);
+  }, [scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient, busy]);
 
   const importFile = async (file: File) => {
     setBusy(true);
@@ -844,7 +844,7 @@ export default function App() {
           {model && (
             <section className="transform-panel">
               <div className="transform-heading"><strong>Scale model</strong><span>{scaleUniform ? scaleUniform + "%" : "Independent axes"}</span></div>
-              <label className="field-label transform-check"><input type="checkbox" checked={uniformScale} onChange={(event) => setUniformScale(event.target.checked)} /> Keep proportions locked</label>
+              <label className="field-label transform-check"><input type="checkbox" checked={uniformScale} onChange={(event) => { const locked = event.target.checked; setUniformScale(locked); if (locked) { setScaleUniform(scaleX); setScaleY(scaleX); setScaleZ(scaleX); } }} /> Keep proportions locked</label>
               {uniformScale ? (
                 <div className="range-field"><div><span>Uniform scale</span><b>{scaleUniform}%</b></div>
                   <input type="range" min="10" max="300" step="1" value={scaleUniform} onChange={(event) => {
