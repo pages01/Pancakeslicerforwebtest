@@ -542,6 +542,7 @@ export default function App() {
             }}>
               <option value="off">Flat layers · standard</option>
               <option value="auto">Auto · choose suitable curved mode</option>
+              <option value="multiplanar">Multiplanar · tilted flat-layer sections</option>
               <option value="nonplanar_top">Curved tops</option>
               <option value="smooth_morph">Smooth morph · domes and lids</option>
               <option value="slant">Slant · directional layers</option>
