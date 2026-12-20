@@ -12,7 +12,9 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  # A failed Pancake build's workflow_run event must not cancel a normal Pages
+  # deployment. Successful engine completions share the Pages deployment lock.
+  group: pages-${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || 'shared' }}
   cancel-in-progress: true
 jobs:
   build:
