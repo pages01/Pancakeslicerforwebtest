@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "download:engine": "bash scripts/download-engine.sh",
-    "test:brick-layers": "node scripts/test-brick-layers.mjs"
+    "test:brick-layers": "node scripts/test-brick-layers.mjs",
+    "test:multicolor": "node scripts/test-multicolor.mjs",
+    "test": "npm run test:brick-layers && npm run test:multicolor"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
