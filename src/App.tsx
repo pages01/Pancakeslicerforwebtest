@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box, ChevronDown, CircleHelp, CloudUpload, FileCode2, FolderOpen, Grid2X2,
   Layers3, LoaderCircle, Maximize2, MousePointer2, RotateCcw, Settings2,
-  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut, X
+  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut, X, Palette, Plus, Trash2
 } from "lucide-react";
 import * as THREE from "three";
 import { buildGCodePreview, type GCodePreviewSummary } from "./gcodePreview";
@@ -70,6 +70,13 @@ type SliceSettings = {
   supportMode: string;
   brimWidth: number;
   interlockingPerimeters: boolean;
+  copies: number;
+  copySpacing: number;
+  supportStyle: string;
+  supportThresholdAngle: number;
+  supportSpacing: number;
+  seamPosition: string;
+  colorChanges: Array<{ layer: number; color: string }>;
   material: string;
   nonplanarMode: string;
   nonplanarWave: string;
@@ -119,6 +126,16 @@ export default function App() {
   const [supportMode, setSupportMode] = useState("off");
   const [brimWidth, setBrimWidth] = useState(0);
   const [interlockingPerimeters, setInterlockingPerimeters] = useState(false);
+  const [copies, setCopies] = useState(1);
+  const [copySpacing, setCopySpacing] = useState(5);
+  const [supportStyle, setSupportStyle] = useState("normal(auto)");
+  const [supportThresholdAngle, setSupportThresholdAngle] = useState(30);
+  const [supportSpacing, setSupportSpacing] = useState(2.5);
+  const [seamPosition, setSeamPosition] = useState("aligned");
+  const [colorChanges, setColorChanges] = useState<Array<{ layer: number; color: string }>>([]);
+  const [newColorLayer, setNewColorLayer] = useState(10);
+  const [newColorName, setNewColorName] = useState("Blue");
+  const [previewLayer, setPreviewLayer] = useState(1);
   const [scaleUniform, setScaleUniform] = useState(100);
   const [scaleX, setScaleX] = useState(100);
   const [scaleY, setScaleY] = useState(100);
@@ -206,6 +223,7 @@ export default function App() {
               view.scene.add(parsed.group);
               summary = parsed.summary;
               setPreviewSummary(parsed.summary);
+              setPreviewLayer(parsed.summary.layerCount);
               setTab("preview");
             }
           } catch { /* The downloadable G-code remains available even if preview parsing fails. */ }
@@ -509,6 +527,8 @@ export default function App() {
         viewRemoveToolpath();
       }
       setPreviewSummary(null);
+      setPreviewLayer(1);
+      setColorChanges([]);
       setTab("prepare");
       const transformed = transformObjectToStl(object, {
         scaleX: 1, scaleY: 1, scaleZ: 1,
@@ -586,7 +606,8 @@ export default function App() {
     try {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
-        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters, material, nonplanarMode,
+        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, seamPosition, colorChanges, material, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         slantAngle, slantDirection, collisionCheck
@@ -656,7 +677,8 @@ export default function App() {
     comparisonUrlsRef.current = [];
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
-      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters, material, nonplanarMode,
+      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, seamPosition, colorChanges, material, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       slantAngle, slantDirection, collisionCheck
