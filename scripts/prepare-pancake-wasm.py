@@ -76,6 +76,17 @@ ln -s "$PANCAKE_ENGINE_SOURCE" orca"""
         configure_anchor + "  -DSLIC3R_CAD=OFF \\\n",
         1,
     )
+    # CGAL is header-only. Install its configured headers and CMake package
+    # directly; using the generated build-system install target can pull in
+    # unrelated default targets and waste substantial time on a clean runner.
+    cgal_install_command = "cmake --build /tmp/cgal-build --target install"
+    if build_text.count(cgal_install_command) != 1:
+        raise SystemExit("Could not locate exactly one CGAL install command")
+    build_text = build_text.replace(
+        cgal_install_command,
+        "cmake --install /tmp/cgal-build",
+        1,
+    )
     build_script.write_text(build_text, encoding="utf-8")
 
     # OrcaWasm's upstream patcher rewrites WallToolPaths.cpp after the engine
