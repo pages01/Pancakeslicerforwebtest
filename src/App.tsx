@@ -24,6 +24,7 @@ type WorkerMessage = {
   type: string;
   message?: string;
   ready?: boolean;
+  nonplanarReady?: boolean;
   stage?: string;
   percent?: number;
   gcode?: ArrayBuffer;
@@ -90,6 +91,8 @@ export default function App() {
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [fileName, setFileName] = useState("");
   const [engine, setEngine] = useState("Checking browser support…");
+  const [planarEngineReady, setPlanarEngineReady] = useState(false);
+  const [nonplanarEngineReady, setNonplanarEngineReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sliceProgress, setSliceProgress] = useState(0);
   const [previewSummary, setPreviewSummary] = useState<GCodePreviewSummary | null>(null);
@@ -130,6 +133,8 @@ export default function App() {
     worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
       const message = event.data;
       if (message.type === "engine-status") {
+        setPlanarEngineReady(Boolean(message.ready));
+        setNonplanarEngineReady(Boolean(message.nonplanarReady));
         setEngine(message.message || (message.ready ? "Browser engine ready" : "Engine unavailable"));
       } else if (message.type === "slice-idle") {
         if (compareActiveRef.current && compareAdvanceRef.current) {
@@ -495,6 +500,12 @@ export default function App() {
     const file = modelFileRef.current;
     const worker = workerRef.current;
     if (!file || !worker || busy) return;
+    if (nonplanarMode === "off" ? !planarEngineReady : !nonplanarEngineReady) {
+      setNotice(nonplanarMode === "off"
+        ? "The standard OrcaSlicer browser engine is not available in this deployment."
+        : "The Pancake non-planar WebAssembly engine has not passed its build and curved-toolpath tests yet.");
+      return;
+    }
     setBusy(true);
     setSliceProgress(0);
     setNotice("Preparing the browser slicing engine…");
@@ -563,6 +574,10 @@ export default function App() {
     const file = modelFileRef.current;
     const worker = workerRef.current;
     if (!file || !worker || busy || nonplanarMode === "off") return;
+    if (!nonplanarEngineReady || !planarEngineReady) {
+      setNotice("Both slicing engines must be deployed before comparing planar and non-planar output.");
+      return;
+    }
     for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
     comparisonUrlsRef.current = [];
     setComparisonResults([]);
@@ -808,12 +823,12 @@ export default function App() {
               if (mode !== "off" && material !== "PLA" && material !== "PETG") setMaterial("PLA");
             }}>
               <option value="off">Flat layers · standard</option>
-              <option value="auto">Auto · choose suitable curved mode</option>
-              <option value="multiplanar">Multiplanar · tilted flat-layer sections</option>
-              <option value="nonplanar_top">Curved tops</option>
-              <option value="smooth_morph">Smooth morph · domes and lids</option>
-              <option value="slant">Slant · directional layers</option>
-              <option value="conformal_layers">Conformal layers · experimental</option>
+              <option value="auto" disabled={!nonplanarEngineReady}>Auto · choose suitable curved mode</option>
+              <option value="multiplanar" disabled={!nonplanarEngineReady}>Multiplanar · tilted flat-layer sections</option>
+              <option value="nonplanar_top" disabled={!nonplanarEngineReady}>Curved tops</option>
+              <option value="smooth_morph" disabled={!nonplanarEngineReady}>Smooth morph · domes and lids</option>
+              <option value="slant" disabled={!nonplanarEngineReady}>Slant · directional layers</option>
+              <option value="conformal_layers" disabled={!nonplanarEngineReady}>Conformal layers · experimental</option>
             </select>
           </label>
           {nonplanarMode !== "off" && (
@@ -904,12 +919,12 @@ export default function App() {
               <div className="progress-track"><span style={{ width: sliceProgress + "%" }} /></div>
             </div>
           )}
-          <button className="slice-btn" onClick={() => void slice()} disabled={!model || busy}>
+          <button className="slice-btn" onClick={() => void slice()} disabled={!model || busy || (nonplanarMode === "off" ? !planarEngineReady : !nonplanarEngineReady)}>
             {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
             {busy ? "Slicing…" : "Slice plate"}<span>›</span>
           </button>
           {tab === "preview" && previewSummary && nonplanarMode !== "off" && (
-            <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy}>
+            <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy || !planarEngineReady || !nonplanarEngineReady}>
               <Sparkles size={15} /> Compare planar vs selected mode
             </button>
           )}
@@ -947,7 +962,7 @@ export default function App() {
         <span className="toast-icon">{notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("error") ? <TriangleAlert size={15} /> : busy ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}</span>
         {notice}
       </div>
-      <input ref={fileInput} type="file" aria-label="Choose an STL or OBJ model" hidden onChange={(event) => {
+      <input ref={fileInput} type="file" accept=".stl,.obj,model/stl,model/obj" aria-label="Choose an STL or OBJ model" hidden onChange={(event) => {
         const file = event.target.files?.[0];
         if (file) void importFile(file);
         event.currentTarget.value = "";
