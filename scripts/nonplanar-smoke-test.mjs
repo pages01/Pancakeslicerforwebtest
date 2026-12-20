@@ -1,198 +1,213 @@
 #!/usr/bin/env node
 /**
- * Real PancakeSlicer non-planar regression test for the browser WASM build.
- *
- * Slices a small flat-bottom dome with the Adventurer 5M printer profile and
- * its upstream head-envelope snapshot. The test requires the engine's own
- * curved-surface report and curved extrusion length to be nonzero; a planar
- * slice that merely accepts non-planar configuration does not pass.
+ * Slice a curved-top fixture through the actual Pancake one-slicer API.
+ * This is run before a WASM release is published. It fails unless G-code
+ * contains non-planar extrusion moves, not merely a non-planar mode setting.
  */
 import { readFileSync } from "node:fs";
-import {
-  loadEngineArtifact,
-  trianglesToStl,
-} from "../wasm-builder/scripts/lib/engine-harness.mjs";
+import { resolve } from "node:path";
+import { loadEngineArtifact, trianglesToStl } from "../wasm-builder/scripts/lib/engine-harness.mjs";
 
-const wasmDir = process.argv.includes("--wasm-dir")
-  ? process.argv[process.argv.indexOf("--wasm-dir") + 1]
-  : "artifacts";
-const profilePath = new URL("../public/profiles/flashforge-ad5m-0.4.json", import.meta.url);
-const snapshotPath = new URL("../public/profiles/nonplanar/flashforge-ad5m-snapshot.json", import.meta.url);
-
-function makeDomeStl(radius = 12, segments = 40, rings = 16) {
-  const vertices = [[0, 0, 0]];
-  const ringIndices = [];
-  for (let ring = 0; ring < rings; ring += 1) {
-    const phi = (ring / rings) * Math.PI / 2;
-    const radial = radius * Math.cos(phi);
-    const z = radius * Math.sin(phi);
-    const indices = [];
-    for (let segment = 0; segment < segments; segment += 1) {
-      const theta = (segment / segments) * Math.PI * 2;
-      indices.push(vertices.length);
-      vertices.push([radial * Math.cos(theta), radial * Math.sin(theta), z]);
-    }
-    ringIndices.push(indices);
+function args(argv) {
+  const result = { wasmDir: "wasm-builder/artifacts", profile: null, head: null };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--wasm-dir") result.wasmDir = argv[++i];
+    else if (argv[i] === "--profile") result.profile = argv[++i];
+    else if (argv[i] === "--head") result.head = argv[++i];
   }
+  if (!result.profile || !result.head) {
+    throw new Error("--profile and --head are required");
+  }
+  return result;
+}
 
-  const apex = vertices.length;
-  vertices.push([0, 0, radius]);
+function domeStl(radius = 24, rings = 24, segments = 64) {
+  const vertices = [[0, 0, radius]];
+  const ringIndex = (ring, segment) => 1 + (ring - 1) * segments + (segment % segments);
+  for (let ring = 1; ring <= rings; ring++) {
+    const theta = (Math.PI / 2) * ring / rings;
+    for (let segment = 0; segment < segments; segment++) {
+      const phi = (2 * Math.PI * segment) / segments;
+      const radial = radius * Math.sin(theta);
+      vertices.push([
+        radial * Math.cos(phi),
+        radial * Math.sin(phi),
+        radius * Math.cos(theta)
+      ]);
+    }
+  }
   const faces = [];
-  const first = ringIndices[0];
-
-  // Flat bottom disk, outward normal toward -Z.
-  for (let segment = 0; segment < segments; segment += 1) {
-    const next = (segment + 1) % segments;
-    faces.push([0, first[next], first[segment]]);
+  for (let segment = 0; segment < segments; segment++) {
+    faces.push([0, ringIndex(1, segment), ringIndex(1, segment + 1)]);
   }
-
-  // Curved dome surface, consistently wound outward.
-  for (let ring = 0; ring < rings - 1; ring += 1) {
-    const lower = ringIndices[ring];
-    const upper = ringIndices[ring + 1];
-    for (let segment = 0; segment < segments; segment += 1) {
-      const next = (segment + 1) % segments;
-      const a = lower[segment];
-      const b = upper[segment];
-      const c = lower[next];
-      const d = upper[next];
-      faces.push([a, c, b], [c, d, b]);
+  for (let ring = 1; ring < rings; ring++) {
+    for (let segment = 0; segment < segments; segment++) {
+      const a = ringIndex(ring, segment);
+      const b = ringIndex(ring, segment + 1);
+      const c = ringIndex(ring + 1, segment + 1);
+      const d = ringIndex(ring + 1, segment);
+      faces.push([a, b, d], [b, c, d]);
     }
   }
-
-  const last = ringIndices[rings - 1];
-  for (let segment = 0; segment < segments; segment += 1) {
-    const next = (segment + 1) % segments;
-    faces.push([last[segment], last[next], apex]);
+  const bottomCenter = vertices.length;
+  vertices.push([0, 0, 0]);
+  for (let segment = 0; segment < segments; segment++) {
+    faces.push([
+      bottomCenter,
+      ringIndex(rings, segment + 1),
+      ringIndex(rings, segment)
+    ]);
   }
-
   return trianglesToStl(vertices, faces);
 }
 
-function requireSetting(config, key) {
-  if (!(key in config)) {
-    throw new Error('The AD5M profile is missing required setting "' + key + '".');
+function hasVariableHeightExtrusion(gcode) {
+  let z = 0;
+  let e = 0;
+  let xyzAbsolute = true;
+  let eAbsolute = true;
+  let variableHeightMoves = 0;
+  const zValues = new Set();
+  const tokenPattern = /([A-Z])\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)/gi;
+  for (const raw of gcode.split(/\\r?\\n/)) {
+    const line = raw.split(";")[0].trim();
+    if (!line) continue;
+    const command = line.match(/^([GMT]\\d+)/i)?.[1]?.toUpperCase();
+    if (!command) continue;
+    const values = new Map();
+    for (const match of line.slice(command.length).matchAll(tokenPattern)) {
+      const value = Number(match[2]);
+      if (Number.isFinite(value)) values.set(match[1].toUpperCase(), value);
+    }
+    if (command === "G90") { xyzAbsolute = true; continue; }
+    if (command === "G91") { xyzAbsolute = false; continue; }
+    if (command === "M82") { eAbsolute = true; continue; }
+    if (command === "M83") { eAbsolute = false; continue; }
+    if (command === "G92") {
+      if (values.has("Z")) z = values.get("Z");
+      if (values.has("E")) e = values.get("E");
+      continue;
+    }
+    if (command !== "G0" && command !== "G1") continue;
+    const nextZ = values.has("Z")
+      ? (xyzAbsolute ? values.get("Z") : z + values.get("Z"))
+      : z;
+    let extrusionDelta = 0;
+    if (values.has("E")) {
+      const nextE = values.get("E");
+      extrusionDelta = eAbsolute ? nextE - e : nextE;
+      e = eAbsolute ? nextE : e + nextE;
+    }
+    if (extrusionDelta > 1e-6 && values.has("Z") && Math.abs(nextZ - z) > 1e-4) {
+      variableHeightMoves++;
+      zValues.add(Math.round(nextZ * 10000) / 10000);
+    }
+    z = nextZ;
   }
+  return { variableHeightMoves, distinctExtrusionZ: zValues.size };
 }
 
 async function main() {
-  const profile = JSON.parse(readFileSync(profilePath, "utf8"));
-  const headSnapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
-  if (headSnapshot.reference !== "flashforge-ad5m" || headSnapshot.envelope?.calibrated !== false) {
-    throw new Error("The Adventurer 5M head snapshot or its uncalibrated marker changed unexpectedly.");
+  const options = args(process.argv.slice(2));
+  const profile = JSON.parse(readFileSync(resolve(options.profile), "utf8"));
+  const headSnapshot = JSON.parse(readFileSync(resolve(options.head), "utf8"));
+  if (profile.schema !== "pancakeslicer.browser-printer-profile.v1" ||
+      profile.printer?.settings?.nonplanar_head !== "flashforge-ad5m" ||
+      headSnapshot.reference !== "flashforge-ad5m" ||
+      headSnapshot.envelope?.calibrated !== false) {
+    throw new Error("The AD5M profile and uncalibrated head snapshot did not pass identity checks.");
   }
+  const filament = profile.filaments?.PLA;
+  if (!filament?.settings) throw new Error("The AD5M profile has no PLA preset.");
 
-  const config = {
-    ...profile.printer.settings,
-    ...profile.process.settings,
-    ...profile.filaments.PLA.settings,
-    nonplanar_head: "flashforge-ad5m",
-    nonplanar_head_snapshot: JSON.stringify(headSnapshot),
-    nonplanar_mode: "nonplanar_top",
-    nonplanar_top_shells: 3,
-    nonplanar_curved_top_layers: 3,
-    nonplanar_curved_max_angle: 30,
-    nonplanar_collision_check: "warn",
-  };
-  for (const key of [
-    "printable_area",
-    "machine_start_gcode",
-    "machine_end_gcode",
-    "nozzle_diameter",
-    "layer_height",
-    "nonplanar_head",
-    "nonplanar_head_snapshot",
-  ]) requireSetting(config, key);
-
-  console.log("[nonplanar] loading PancakeSlicer WASM engine...");
-  const loaded = await loadEngineArtifact(wasmDir, "slicer-mt");
-  const engine = await loaded.artifact.createEngine({ runtime: loaded.runtime });
+  console.log("[nonplanar-smoke] loading Pancake WASM engine…");
+  const { artifact, runtime } = await loadEngineArtifact(options.wasmDir, "slicer-mt");
+  const engine = await artifact.createEngine({ runtime });
   const session = await engine.createSession();
-
   try {
+    const config = {
+      ...profile.printer.settings,
+      ...profile.process.settings,
+      ...filament.settings,
+      bed_size_x: 220,
+      bed_size_y: 220,
+      printable_height: 220,
+      nozzle_diameter: ["0.4"],
+      layer_height: 0.2,
+      initial_layer_print_height: 0.2,
+      nonplanar_mode: "nonplanar_top",
+      nonplanar_curved_top_layers: 3,
+      nonplanar_head: "flashforge-ad5m",
+      nonplanar_head_snapshot: JSON.stringify(headSnapshot),
+      // Warn mode lets CI inspect curved output even when this inferred head
+      // envelope reports a possible touch. The deployed app uses block mode.
+      nonplanar_collision_check: "warn"
+    };
     await session.init(new TextEncoder().encode(JSON.stringify(config)));
-    const mesh = makeDomeStl();
+
+    const mesh = domeStl();
     const manifest = {
       schemaVersion: "0.7.0",
-      plates: [{ id: "plate-0", label: "AD5M test plate", index: 0 }],
+      plates: [{ id: "plate-0", label: "AD5M curved dome smoke", index: 0 }],
       meshes: [{
-        id: "mesh-0",
+        id: "mesh-dome",
         format: "stl",
-        dataRange: { offset: 0, length: mesh.byteLength },
+        dataRange: { offset: 0, length: mesh.byteLength }
       }],
-      objects: [{ id: "object-0", meshId: "mesh-0", extruderId: 0 }],
+      objects: [{ id: "object-dome", meshId: "mesh-dome", extruderId: 0 }],
       instances: [{
-        id: "instance-0",
-        objectId: "object-0",
+        id: "instance-dome",
+        objectId: "object-dome",
         plateId: "plate-0",
-        transform: {
-          matrix: [
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, 0, 0, 1,
-          ],
-        },
+        transform: { matrix: [
+          1, 0, 0, 0,
+          0, 1, 0, 0,
+          0, 0, 1, 0,
+          0, 0, 0, 1
+        ] }
       }],
-      modifierVolumes: [],
+      modifierVolumes: []
     };
-
     await session.setObjects(mesh, manifest);
-    console.log("[nonplanar] slicing a dome with nonplanar_mode=nonplanar_top...");
+    console.log("[nonplanar-smoke] slicing curved dome with AD5M profile…");
     const result = await session.slice({
       schemaVersion: "0.7.0",
       plateSelection: "selected",
       plateIds: ["plate-0"],
       includeGcode: true,
-      includeStatistics: true,
-    }, {
-      onProgress: (event) => {
-        if (event.percent != null) {
-          process.stdout.write(
-            "\r[nonplanar] " + (event.stage || "slicing") + " " + event.percent + "%"
-          );
-        }
-      },
+      includeStatistics: true
     });
-    process.stdout.write("\n");
-
     const plate = result?.plateResults?.find((entry) => entry.plateId === "plate-0");
     const asset = plate?.assets?.find((entry) => entry.kind === "gcode");
-    if (!asset) throw new Error("The Pancake engine returned no G-code asset.");
-    const gcode = new TextDecoder().decode(await session.getAsset(asset.id));
-    if (gcode.length < 1000) throw new Error("The G-code output is unexpectedly small.");
-
-    const curvedSurfaces = gcode.match(/;\s*nonplanar_curved_surfaces\s*=\s*(\d+)\s*\/\s*(\d+)/);
-    const curvedLength = gcode.match(/;\s*curved_extrusion_length_mm\s*=\s*([0-9]+(?:\.[0-9]+)?)/);
-    const buildLabel = gcode.match(/;\s*pancakeslicer_build\s*=\s*(.+)/);
-    if (!buildLabel) throw new Error("G-code is missing PancakeSlicer's build marker; this may be a standard Orca engine.");
-    if (!curvedSurfaces) throw new Error("G-code is missing Pancake's curved-surface report.");
-    const kept = Number(curvedSurfaces[1]);
-    const candidates = Number(curvedSurfaces[2]);
-    const curvedMm = curvedLength ? Number(curvedLength[1]) : 0;
-
-    console.log("[nonplanar] build: " + buildLabel[1].trim());
-    console.log("[nonplanar] curved surfaces kept: " + kept + "/" + candidates);
-    console.log("[nonplanar] curved extrusion length: " + curvedMm.toFixed(2) + " mm");
-
-    if (kept < 1 || curvedMm <= 0) {
-      const fallback = gcode.match(/;\s*planar_fallback_reason\s*=\s*(.+)/);
+    if (!asset) throw new Error("Pancake returned no G-code asset for the curved dome.");
+    const bytes = await session.getAsset(asset.id);
+    const gcode = new TextDecoder().decode(bytes);
+    if (gcode.length < 1000 || !/\\nG1\\s/.test("\\n" + gcode)) {
+      throw new Error("Pancake returned empty or invalid G-code.");
+    }
+    if (!/nonplanar_mode\\s*=\\s*nonplanar_top/i.test(gcode)) {
+      throw new Error("The generated G-code does not record nonplanar_top mode.");
+    }
+    const motion = hasVariableHeightExtrusion(gcode);
+    if (motion.variableHeightMoves < 8 || motion.distinctExtrusionZ < 5) {
       throw new Error(
-        "The engine accepted the non-planar setting but produced no curved toolpaths."
-        + (fallback ? " Engine reason: " + fallback[1].trim() : "")
+        "The dome slice did not emit enough variable-height extrusion moves: " +
+        JSON.stringify(motion)
       );
     }
-
-    if (!gcode.includes("; nonplanar_clearance_mode =")) {
-      throw new Error("G-code is missing the head-clearance mode marker.");
-    }
-    console.log("[nonplanar] PASS: real curved toolpaths were generated by PancakeSlicer.");
+    console.log("[nonplanar-smoke] PASS " + JSON.stringify({
+      bytes: bytes.byteLength,
+      variableHeightMoves: motion.variableHeightMoves,
+      distinctExtrusionZ: motion.distinctExtrusionZ,
+      warnings: plate.warnings?.length ?? 0
+    }));
   } finally {
     if (typeof session.dispose === "function") await session.dispose();
+    if (typeof engine.dispose === "function") await engine.dispose();
   }
 }
 
 main().catch((error) => {
-  console.error("[nonplanar] FAIL:", error?.stack ?? error);
+  console.error("[nonplanar-smoke] FAIL", error);
   process.exitCode = 1;
 });

@@ -104,6 +104,10 @@ jobs:
           node scripts/smoke-test.mjs --wasm-dir artifacts
           node scripts/conformance.mjs --wasm-dir artifacts
           node scripts/binding-test.mjs --wasm-dir artifacts
+          node ../scripts/nonplanar-smoke-test.mjs \
+            --wasm-dir artifacts \
+            --profile ../public/profiles/flashforge-ad5m-0.4.json \
+            --head ../public/profiles/nonplanar/flashforge-ad5m-snapshot.json
 
       - name: Verify actual Pancake non-planar curved toolpaths
         working-directory: wasm-builder
