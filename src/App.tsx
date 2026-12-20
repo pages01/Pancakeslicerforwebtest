@@ -888,6 +888,11 @@ export default function App() {
               }}>
                 <Sparkles size={14} /> {autoOrient ? "Auto orient enabled" : "Auto orient · minimize height"}
               </button>
+              <button className="transform-reset-btn" onClick={() => {
+                setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
+                setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
+                setNotice("All model transforms reset.");
+              }}>Reset all transforms</button>
               <p className="transform-note">Transforms are baked into the STL sent to the slicer. Auto orient tests axis-aligned 90° positions; it is a fast height heuristic, not a support-aware orientation solver.</p>
             </section>
           )}
