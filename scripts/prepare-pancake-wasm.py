@@ -177,6 +177,17 @@ endif()"""
     if "${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake" not in tbb_cmake.read_text(encoding="utf-8"):
         raise SystemExit("Emscripten oneTBB patch command verification failed")
 
+    # Emscripten uses a 32-bit size_t while coord_t is 64-bit. The upstream
+    # bead-count guard compares size_t against a 64-bit limit and is rejected
+    # under the builder's -Werror flags. Saturate using size_t's own limit.
+    wall_tool_paths = engine / "src/libslic3r/Arachne/WallToolPaths.cpp"
+    replace_once(
+        wall_tool_paths,
+        "    const size_t max_bead_count = (inset_count < std::numeric_limits<coord_t>::max() / 2) ? 2 * inset_count : std::numeric_limits<coord_t>::max();",
+        "    const size_t max_bead_count = inset_count <= std::numeric_limits<size_t>::max() / 2 ? 2 * inset_count : std::numeric_limits<size_t>::max();",
+        "Emscripten-safe Arachne bead-count limit",
+    )
+
     # The upstream engine unconditionally asks for a native CPython 3.12.13
     # interpreter plus Development.Embed, but the browser FDM slicer does not
     # link any Python embedding target. pybind11::embed is only declared here
