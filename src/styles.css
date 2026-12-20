@@ -299,3 +299,33 @@ body{overflow:hidden;overscroll-behavior:none}
 @media(max-width:850px){.transform-reset-btn{min-height:40px;font-size:11px}}
 
 .brick-toggle{display:flex;align-items:flex-start;gap:9px;padding:10px;border:1px solid #3d4652;border-radius:7px;background:#1d222a;cursor:pointer}.brick-toggle input{flex:0 0 auto;margin:2px 0 0;accent-color:#e2a64f}.brick-toggle>span{display:flex;flex-direction:column;gap:5px;min-width:0}.brick-toggle strong{font-size:10px;line-height:1.4;color:#e4e9ef}.brick-toggle small{font-size:9px;line-height:1.45;color:#929dab}.brick-toggle input:disabled{opacity:.45}.brick-note{margin-top:-4px}
+
+/* Advanced toolpath preview and AD5M-specific controls */
+.preview-layer-control{display:flex;flex-direction:column;gap:5px;margin-top:7px;padding:7px 8px;border:1px solid #46505e;border-radius:6px;background:rgba(17,21,27,.92);font-size:10px;color:#cbd3de}
+.preview-layer-control span{display:flex;justify-content:space-between;gap:8px}
+.preview-layer-control b{color:#f0c184;font-family:'DM Mono',monospace}
+.preview-layer-control input{width:100%;accent-color:#dca75f}
+.preview-legend{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.preview-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}
+.exact-rotation-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.exact-rotation-grid label{display:flex;align-items:center;gap:5px;color:#aab4c1;font-size:10px}
+.exact-rotation-grid input{width:100%;min-width:0;min-height:32px;padding:5px 6px;border:1px solid #414b58;border-radius:5px;background:#171c23;color:#e5eaf1;font:10px 'DM Mono',monospace}
+.color-change-editor{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;border:1px solid #3d4652;border-radius:7px;background:#1b2028}
+.color-change-editor label{display:flex;flex-direction:column;gap:5px;color:#aeb8c5;font-size:10px}
+.color-change-editor input{width:100%;min-width:0;min-height:34px;padding:6px 8px;border:1px solid #414b58;border-radius:5px;background:#171c23;color:#eef2f7;font:11px 'DM Mono',monospace}
+.color-add-btn{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid #745d3e;border-radius:6px;background:#30291f;color:#f0c184;font-size:10px;font-weight:650;cursor:pointer}
+.color-change-list{display:flex;flex-direction:column;gap:5px;padding:8px;border:1px solid #39424e;border-radius:6px;background:#1a1f26}
+.color-change-row{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#b8c2cf;font-size:10px}
+.color-change-row b{color:#edc184;font-family:'DM Mono',monospace}
+.color-change-row button{display:grid;place-items:center;width:28px;height:28px;border:1px solid #414b58;border-radius:5px;background:#252c35;color:#d7a68a;cursor:pointer}
+@media(max-width:850px){
+ .preview-layer-control{font-size:11px}
+ .preview-layer-control input{min-height:28px}
+ .exact-rotation-grid input{min-height:38px;font-size:11px}
+ .color-change-editor{gap:9px;padding:12px}
+ .color-change-editor label{font-size:11px}
+ .color-change-editor input{min-height:40px;font-size:12px}
+ .color-add-btn{min-height:42px;font-size:11px}
+ .color-change-row{font-size:11px}
+ .color-change-row button{width:34px;height:34px}
+}
