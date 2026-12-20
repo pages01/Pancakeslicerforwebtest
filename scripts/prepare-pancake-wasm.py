@@ -156,12 +156,22 @@ std::optional<std::string> get_current_thread_name()
     # the upstream compatibility patcher.
     tbb_cmake = engine / "deps/TBB/TBB.cmake"
     tbb_text = tbb_cmake.read_text(encoding="utf-8")
-    tbb_anchor = "if (MSVC)\n"
-    tbb_branch = (
-        "if (EMSCRIPTEN)\n"
-        "    set(_patch_command ${CMAKE_COMMAND} -DTBB_SOURCE_DIR=<SOURCE_DIR> -P ${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake)\n"
-        "elseif (MSVC)\n"
-    )
+    tbb_anchor = """if (MSVC)
+    set(_patch_command ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/MSVC.cmake ./cmake/compilers/MSVC.cmake)
+elseif (FLATPAK AND "${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
+    set(_patch_command ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/GNU.cmake ./cmake/compilers/GNU.cmake)
+else()
+    set(_patch_command "")
+endif()"""
+    tbb_branch = """if (EMSCRIPTEN)
+    set(_patch_command ${CMAKE_COMMAND} -DTBB_SOURCE_DIR=<SOURCE_DIR> -P ${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake)
+elseif (MSVC)
+    set(_patch_command ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/MSVC.cmake ./cmake/compilers/MSVC.cmake)
+elseif (FLATPAK AND "${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
+    set(_patch_command ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/GNU.cmake ./cmake/compilers/GNU.cmake)
+else()
+    set(_patch_command "")
+endif()"""
     if "${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake" not in tbb_text:
         replace_once(tbb_cmake, tbb_anchor, tbb_branch, "Emscripten oneTBB patch command")
     if "${CMAKE_CURRENT_LIST_DIR}/wasm-exceptions.cmake" not in tbb_cmake.read_text(encoding="utf-8"):
