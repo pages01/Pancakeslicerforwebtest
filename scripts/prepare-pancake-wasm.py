@@ -91,10 +91,16 @@ path = Path("orca/src/libslic3r/Arachne/WallToolPaths.cpp")
 old = "    const size_t max_bead_count = (inset_count < std::numeric_limits<coord_t>::max() / 2) ? 2 * inset_count : std::numeric_limits<coord_t>::max();"
 new = "    const size_t max_bead_count = inset_count <= std::numeric_limits<size_t>::max() / 2 ? 2 * inset_count : std::numeric_limits<size_t>::max();"
 text = path.read_text(encoding="utf-8")
-if text.count(old) != 1:
-    raise SystemExit(f"Expected one Arachne bead-count expression after OrcaWasm patching, found {text.count(old)}")
-path.write_text(text.replace(old, new, 1), encoding="utf-8")
-print("[pancake-wasm-patch] applied Emscripten-safe Arachne size_t limit")
+if text.count(old) == 1:
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    print("[pancake-wasm-patch] applied Emscripten-safe Arachne size_t limit")
+elif text.count(new) == 1:
+    print("[pancake-wasm-patch] Arachne size_t limit already corrected before post-patcher hook")
+else:
+    raise SystemExit(
+        "Expected one original or corrected Arachne bead-count expression after OrcaWasm patching; "
+        f"found original={text.count(old)}, corrected={text.count(new)}"
+    )
 PY
 )"""
     if build_text.count(patcher_anchor) != 1:
