@@ -45,8 +45,8 @@ type ComparisonResult = {
 };
 type CompareRun = { label: string; fileName: string; settings: SliceSettings };
 function readGcodeComparisonStats(source: string) {
-  const time = source.match(/^;\s*estimated printing time(?:\s*\\([^)]*\\))?\s*=\s*(.+)$/im)?.[1]?.trim();
-  const grams = source.match(/^;\s*(?:total\s+)?filament used\s*\\[g\\]\s*=\s*(.+)$/im)?.[1]?.trim();
+  const time = source.match(/^;\s*estimated printing time(?:\s*\([^)]*\))?\s*=\s*(.+)$/im)?.[1]?.trim();
+  const grams = source.match(/^;\s*(?:total\s+)?filament used\s*\[g\]\s*=\s*(.+)$/im)?.[1]?.trim();
   return {
     timeLabel: time && time.length < 80 ? time : undefined,
     filamentLabel: grams && grams.length < 80 ? grams + " g" : undefined
