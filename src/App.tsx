@@ -589,7 +589,7 @@ export default function App() {
               <strong>{nonplanarMode === "off" ? "Planar slicing selected" : "Experimental non-planar slicing selected"}</strong>
               <span>{nonplanarMode === "off"
                 ? "Flat layers use the standard browser engine. Pancake modes route the job to the separate non-planar WebAssembly engine."
-                : "Uses the Pancake engine, AD5M 0.4 mm machine profile and a stock-toolhead envelope marked UNCALIBRATED by its source. Export is set to block on detected collisions, but the estimated model is not proof of clearance. Do not print until the head geometry is measured and verified."}</span>
+                : "Uses Pancake's curved paths with the AD5M profile and an upstream head envelope marked UNCALIBRATED. " + (collisionCheck === "block" ? "Export is blocked when the estimate detects a collision. " : "Collision warnings do not stop export. ") + "Neither setting proves physical clearance; verify the real head geometry and inspect G-code before any print."}</span>
             </div>
           </div>
           {tab === "preview" && previewSummary && (
