@@ -1,0 +1,29 @@
+PancakeSlicer browser WebAssembly build — source provenance
+
+This project is building the PancakeSlicer C++ engine for browser WebAssembly.
+The build workflow retrieves the exact source revisions below and applies the
+compatibility transformations in scripts/prepare-pancake-wasm.py together with
+the pinned OrcaWasm builder's patches and build scripts.
+
+PancakeSlicer engine:
+  Repository: https://github.com/ZimengXiong/PancakeSlicer
+  Pinned commit: 703a3680f53aa2ab9114c4e8872f96ba36942a13
+  Engine source directory: engine/
+  License: GNU Affero General Public License v3.0 (AGPL-3.0)
+
+Emscripten builder and browser C ABI:
+  Repository: https://github.com/Hiosdra/OrcaWasm
+  Pinned commit: 60a09e04f1990be39c8f6f35dffef1a2c9e224c4
+  License: GNU Affero General Public License v3.0 (AGPL-3.0)
+  Third-party notices: licenses/ORCAWASM-NOTICE.md
+
+Build-specific transformations in this repository:
+  scripts/prepare-pancake-wasm.py
+  .github/workflows/build-pancake-wasm.yml
+
+The browser build initially supports STL and OBJ input. Assimp scene formats
+(FBX/GLB and textured-scene import) are deliberately excluded from this
+browser build; the stub reports them as unsupported. CAD/SLVS is disabled.
+The upstream Flashforge Adventurer 5M non-planar head envelope is marked
+uncalibrated by its authors and must not be treated as a verified collision
+model. Review generated G-code and supervise any physical print.
