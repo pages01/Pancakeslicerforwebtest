@@ -122,6 +122,35 @@ function getStlBounds(bytes) {
   return { minX, minY, minZ, maxX, maxY, maxZ };
 }
 
+function createSupportBrushStl() {
+  const corners = [
+    [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5],
+    [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5],
+    [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5],
+    [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]
+  ];
+  const faces = [
+    [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7],
+    [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5],
+    [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]
+  ];
+  const output = new Uint8Array(84 + faces.length * 50);
+  const view = new DataView(output.buffer);
+  view.setUint32(80, faces.length, true);
+  let offset = 84;
+  for (const face of faces) {
+    offset += 12; // Normal is recomputed by the slicer from the triangle vertices.
+    for (const vertex of face) {
+      for (const coordinate of corners[vertex]) {
+        view.setFloat32(offset, coordinate, true);
+        offset += 4;
+      }
+    }
+    offset += 2;
+  }
+  return output;
+}
+
 async function sliceModel(message) {
   if (slicing) throw new Error("A slice is already running.");
   slicing = true;
@@ -135,6 +164,10 @@ async function sliceModel(message) {
     }
     if (Array.isArray(settings.colorChanges) && settings.colorChanges.length && isNonplanar) {
       throw new Error("Adventurer 5M manual color changes currently support planar layer markers only. Switch to Flat layers.");
+    }
+    const supportPaint = Array.isArray(settings.supportPaint) ? settings.supportPaint : [];
+    if (supportPaint.length && isNonplanar) {
+      throw new Error("Painted supports currently use OrcaSlicer modifier volumes and require Flat layers.");
     }
     const engineKind = isNonplanar ? "pancake" : "orca";
     send({ type: "slice-stage", message: "Loading " + (isNonplanar ? "Pancake non-planar" : "OrcaSlicer") + " WebAssembly engine…" });
@@ -166,10 +199,12 @@ async function sliceModel(message) {
       top_solid_layers: Number(settings.topLayers ?? 4),
       bottom_solid_layers: Number(settings.bottomLayers ?? 4),
       fill_pattern: String(settings.infillPattern || "gyroid"),
-      support_material: settings.supportMode !== "off",
-      support_material_auto: settings.supportMode !== "off",
+      support_material: settings.supportMode !== "off" || supportPaint.some((mark) => mark.role === "support-enforcer"),
+      support_material_auto: settings.supportMode !== "off" && !supportPaint.some((mark) => mark.role === "support-enforcer"),
       support_material_buildplate_only: settings.supportMode === "buildplate",
-      support_type: String(settings.supportStyle || profile.process.settings.support_type || "normal(auto)"),
+      support_type: supportPaint.some((mark) => mark.role === "support-enforcer")
+        ? "normal(manual)"
+        : String(settings.supportStyle || profile.process.settings.support_type || "normal(auto)"),
       support_threshold_angle: Number(settings.supportThresholdAngle ?? 30),
       support_base_pattern_spacing: Number(settings.supportSpacing ?? 2.5),
       seam_position: String(settings.seamPosition || profile.process.settings.seam_position || "aligned"),
@@ -225,18 +260,56 @@ async function sliceModel(message) {
     const offsetX = bedOrigin - (bounds.minX + bounds.maxX) / 2;
     const offsetY = bedOrigin - (bounds.minY + bounds.maxY) / 2;
     const offsetZ = -bounds.minZ;
+    const baseMeshLength = meshBytes.byteLength;
     const manifest = {
       schemaVersion: "0.7.0",
       plates: [{ id: "plate-0", label: "Plate 1", index: 0 }],
       meshes: [{
         id: "mesh-0",
         format: "stl",
-        dataRange: { offset: 0, length: meshBytes.byteLength }
+        dataRange: { offset: 0, length: baseMeshLength }
       }],
       objects: [{ id: "object-0", meshId: "mesh-0", extruderId: 0 }],
       instances: [],
       modifierVolumes: []
     };
+    if (supportPaint.length) {
+      const brushMesh = createSupportBrushStl();
+      const combined = new Uint8Array(baseMeshLength + brushMesh.byteLength);
+      combined.set(meshBytes, 0);
+      combined.set(brushMesh, baseMeshLength);
+      meshBytes = combined;
+      manifest.meshes.push({
+        id: "support-brush",
+        format: "stl",
+        dataRange: { offset: baseMeshLength, length: brushMesh.byteLength }
+      });
+      manifest.modifierVolumes = supportPaint.map((mark, index) => {
+        const radius = Math.max(1, Math.min(12, Number(mark.radius) || 4));
+        const px = Number(mark.x), py = Number(mark.y), pz = Number(mark.z);
+        if (![px, py, pz].every(Number.isFinite)) {
+          throw new Error("A painted support position is invalid; no G-code was exported.");
+        }
+        const role = mark.role === "support-blocker" ? "support-blocker"
+          : mark.role === "support-enforcer" ? "support-enforcer" : null;
+        if (!role) throw new Error("A painted support has an unknown role; no G-code was exported.");
+        return {
+          id: "support-paint-" + index,
+          meshId: "support-brush",
+          role,
+          objectId: "object-0",
+          plateId: "plate-0",
+          transform: {
+            matrix: [
+              radius * 2, 0, 0, px,
+              0, radius * 2, 0, py,
+              0, 0, radius * 2, pz,
+              0, 0, 0, 1
+            ]
+          }
+        };
+      });
+    }
     const copyCount = Math.max(1, Math.min(9, Math.round(Number(settings.copies ?? 1))));
     const copySpacing = Math.max(2, Math.min(20, Number(settings.copySpacing ?? 5)));
     const columns = Math.ceil(Math.sqrt(copyCount));
