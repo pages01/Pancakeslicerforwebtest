@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/build-pancake-wasm.yml"
       - "scripts/prepare-pancake-wasm.py"
+      - "scripts/nonplanar-smoke-test.mjs"
       - "licenses/SOURCE-PROVENANCE.txt"
   workflow_dispatch:
 
@@ -78,6 +79,7 @@ jobs:
           restore-keys: |
             pancake-wasm-linux-pancake-2.5.0-dev-cgal-6.2.1-emsdk-3.1.74-
             pancake-wasm-linux-pancake-2.5.0-dev-
+          save-always: true
 
       - name: Prepare Pancake engine for the WASM builder
         run: |
@@ -102,6 +104,11 @@ jobs:
           node scripts/smoke-test.mjs --wasm-dir artifacts
           node scripts/conformance.mjs --wasm-dir artifacts
           node scripts/binding-test.mjs --wasm-dir artifacts
+
+      - name: Verify actual Pancake non-planar curved toolpaths
+        working-directory: wasm-builder
+        run: |
+          node ../scripts/nonplanar-smoke-test.mjs --wasm-dir artifacts
 
       - name: Package engine and source notices
         run: |
