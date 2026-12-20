@@ -51,7 +51,7 @@ assert.match(output, /; Brick Layers inner-wall offset/, "inner walls receive ex
 assert.match(output, /; Brick Layers travel clearance/, "travel moves receive clearance hops");
 
 function layerSection(gcode, index) {
-  const chunks = gcode.split(/(?=^;LAYER_CHANGE\s*$)/m).filter(Boolean);
+  const chunks = gcode.split(/(?=^;LAYER_CHANGE\\s*$)/m).filter((chunk) => chunk.startsWith(";LAYER_CHANGE"));
   return chunks[index] || "";
 }
 for (const index of [0, 1, 8, 9]) {
