@@ -167,10 +167,17 @@ async function sliceModel(message) {
         filament_type: settings.material,
         nonplanar_mode: nonplanarMode,
         nonplanar_top_shells: nonplanarMode === "nonplanar_top" ? 3 : 0,
-        nonplanar_curved_top_layers: nonplanarMode === "nonplanar_top" ? 3 : 0,
+        nonplanar_curved_top_layers: Number(settings.curvedTopLayers ?? 3),
+        nonplanar_curved_max_angle: Number(settings.curvedMaxAngle ?? 30),
+        nonplanar_slant_angle: Number(settings.slantAngle ?? 15),
+        nonplanar_wave: String(settings.nonplanarWave || "off"),
+        nonplanar_wave_amplitude: Number(settings.waveAmplitude ?? 0.4),
+        nonplanar_wave_wavelength: Number(settings.waveWavelength ?? 30),
+        nonplanar_wave_pattern: String(settings.wavePattern || "waves"),
+        nonplanar_wave_direction: 45,
         nonplanar_head: "flashforge-ad5m",
         nonplanar_head_snapshot: await loadAd5mHeadSnapshot(),
-        nonplanar_collision_check: "block",
+        nonplanar_collision_check: settings.collisionCheck === "warn" ? "warn" : "block",
         nonplanar_repair_iterations: 3
       });
     }
