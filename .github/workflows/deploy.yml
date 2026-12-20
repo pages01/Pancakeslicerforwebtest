@@ -76,6 +76,9 @@ jobs:
           else
             echo "No Pancake release has passed the curved-toolpath regression yet; non-planar slicing remains disabled."
           fi
+      - name: Test Brick Layers post-processor
+        run: npm run test:brick-layers
+
       - name: Build
         run: npm run build
 
