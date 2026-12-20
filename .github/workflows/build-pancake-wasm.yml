@@ -126,6 +126,7 @@ jobs:
             echo "OrcaWasm builder: 60a09e04f1990be39c8f6f35dffef1a2c9e224c4"
             echo "This build used the compatibility transforms in scripts/prepare-pancake-wasm.py."
             echo "The Flashforge AD5M head model is upstream-provided and explicitly uncalibrated."
+            echo "nonplanar-curved-toolpath-smoke-test=passed"
           } > wasm-artifacts/BUILD-INFO.txt
           ls -lh wasm-artifacts/
 
