@@ -5,6 +5,7 @@ import {
   ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut
 } from "lucide-react";
 import * as THREE from "three";
+import { buildGCodePreview, type GCodePreviewSummary } from "./gcodePreview";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
@@ -37,12 +38,14 @@ export default function App() {
     model?: THREE.Object3D;
   } | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const toolpathRef = useRef<THREE.Group | null>(null);
   const modelFileRef = useRef<File | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [fileName, setFileName] = useState("");
   const [engine, setEngine] = useState("Checking browser support…");
   const [busy, setBusy] = useState(false);
   const [sliceProgress, setSliceProgress] = useState(0);
+  const [previewSummary, setPreviewSummary] = useState<GCodePreviewSummary | null>(null);
   const [notice, setNotice] = useState("Import an STL or OBJ to begin.");
   const [tab, setTab] = useState<"prepare" | "preview">("prepare");
   const [layerHeight, setLayerHeight] = useState(0.20);
@@ -68,6 +71,31 @@ export default function App() {
         setNotice((message.stage || "Slicing") + (percent > 0 ? " · " + percent + "%" : ""));
       } else if (message.type === "slice-result" && message.gcode) {
         setBusy(false);
+        try {
+          const parsed = buildGCodePreview(new TextDecoder().decode(message.gcode));
+          const view = sceneRef.current;
+          if (parsed && view) {
+            if (toolpathRef.current) {
+              view.scene.remove(toolpathRef.current);
+              toolpathRef.current.traverse((object) => {
+                if (object instanceof THREE.LineSegments) {
+                  object.geometry.dispose();
+                  const material = object.material;
+                  if (Array.isArray(material)) material.forEach((item) => item.dispose());
+                  else material.dispose();
+                }
+              });
+            }
+            toolpathRef.current = parsed.group;
+            view.scene.add(parsed.group);
+            setPreviewSummary(parsed.summary);
+            setTab("preview");
+          } else {
+            setNotice("G-code exported, but no printable movement paths were found for preview.");
+          }
+        } catch (error) {
+          setNotice("G-code exported, but the preview could not be built: " + (error instanceof Error ? error.message : "unknown error"));
+        }
         setSliceProgress(100);
         const blob = new Blob([message.gcode], { type: "text/plain;charset=utf-8" });
         const url = URL.createObjectURL(blob);
@@ -186,7 +214,9 @@ export default function App() {
     if (!view) return;
     const bounds = new THREE.Box3();
     view.scene.traverse((object) => {
-      if (object.userData.isImported) bounds.expandByObject(object);
+      if (object.userData.isImported || (tab === "preview" && object === toolpathRef.current)) {
+        bounds.expandByObject(object);
+      }
     });
     if (bounds.isEmpty()) return;
     const size = bounds.getSize(new THREE.Vector3());
@@ -199,6 +229,14 @@ export default function App() {
     view.camera.updateProjectionMatrix();
     view.controls.update();
   };
+
+  useEffect(() => {
+    const view = sceneRef.current;
+    if (!view) return;
+    if (view.model) view.model.visible = tab !== "preview";
+    if (toolpathRef.current) toolpathRef.current.visible = tab === "preview";
+    fitView();
+  }, [tab, previewSummary]);
 
   const importFile = async (file: File) => {
     const view = sceneRef.current;
@@ -238,6 +276,20 @@ export default function App() {
         view.scene.remove(view.model);
         disposeModel(view.model);
       }
+      if (toolpathRef.current) {
+        view.scene.remove(toolpathRef.current);
+        toolpathRef.current.traverse((item) => {
+          if (item instanceof THREE.LineSegments) {
+            item.geometry.dispose();
+            const material = item.material;
+            if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+            else material.dispose();
+          }
+        });
+        toolpathRef.current = null;
+      }
+      setPreviewSummary(null);
+      setTab("prepare");
       const bounds = new THREE.Box3().setFromObject(object);
       const center = bounds.getCenter(new THREE.Vector3());
       object.position.sub(center);
@@ -302,6 +354,20 @@ export default function App() {
       view.model = undefined;
     }
     modelFileRef.current = null;
+    if (toolpathRef.current) {
+      view?.scene.remove(toolpathRef.current);
+      toolpathRef.current.traverse((item) => {
+        if (item instanceof THREE.LineSegments) {
+          item.geometry.dispose();
+          const material = item.material;
+          if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+          else material.dispose();
+        }
+      });
+      toolpathRef.current = null;
+    }
+    setPreviewSummary(null);
+    setTab("prepare");
     setModel(null);
     setFileName("");
     setNotice("Model removed.");
@@ -357,6 +423,14 @@ export default function App() {
             }}
           >
             <div className="viewport-hint"><MousePointer2 size={13} /> Drag to orbit <span>·</span> Scroll to zoom</div>
+            {tab === "preview" && previewSummary && (
+              <div className="preview-overlay">
+                <strong>G-code toolpath preview</strong>
+                <span>{previewSummary.extrusionMoves.toLocaleString()} extrusion moves · {previewSummary.travelMoves.toLocaleString()} travel moves</span>
+                <span>{previewSummary.zLevels.toLocaleString()} Z levels · {previewSummary.minZ.toFixed(2)}–{previewSummary.maxZ.toFixed(2)} mm</span>
+                <div className="preview-legend"><i className="legend-extrusion" /> Extrusion <i className="legend-travel" /> Travel</div>
+              </div>
+            )}
             {!model && (
               <div className="empty-state">
                 <div className="empty-cube"><Box size={38} /></div>
@@ -420,6 +494,13 @@ export default function App() {
           <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
             <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
           </div>
+          {tab === "preview" && previewSummary && (
+            <div className="preview-summary">
+              <strong>Toolpath data</strong>
+              <span>{previewSummary.extrusionMoves.toLocaleString()} extrusion · {previewSummary.travelMoves.toLocaleString()} travel</span>
+              <span>{previewSummary.zLevels.toLocaleString()} distinct Z levels · {previewSummary.segmentCount.toLocaleString()} total moves</span>
+            </div>
+          )}
           <div className="nonplanar-warning">
             <TriangleAlert size={16} />
             <div><strong>Pancake non-planar engine not connected yet</strong>
