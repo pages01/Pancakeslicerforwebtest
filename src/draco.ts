@@ -14,9 +14,10 @@ function getLoader(): DRACOLoader {
 
 /** Decode a triangular Draco mesh into non-indexed XYZ triangle positions. */
 export async function parseDrc(bufferBytes: ArrayBuffer): Promise<Float32Array> {
-  const geometry = await getLoader().decodeGeometry(bufferBytes, {
-    attributeIDs: { position: "POSITION" },
-    attributeTypes: { position: "Float32Array" }
+  const geometry = await new Promise<import("three").BufferGeometry>((resolve, reject) => {
+    // parse() is the public DRACOLoader API and decodes positions with its
+    // default POSITION attribute mapping.
+    getLoader().parse(bufferBytes.slice(0), resolve, reject);
   });
 
   try {
