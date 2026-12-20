@@ -39,9 +39,20 @@ type ComparisonResult = {
   summary?: GCodePreviewSummary;
   gcodeUrl?: string;
   sizeKb?: number;
+  timeLabel?: string;
+  filamentLabel?: string;
   error?: string;
 };
 type CompareRun = { label: string; fileName: string; settings: SliceSettings };
+function readGcodeComparisonStats(source: string) {
+  const time = source.match(/^;\\s*estimated printing time(?:\\s*\\([^)]*\\))?\\s*=\\s*(.+)$/im)?.[1]?.trim();
+  const grams = source.match(/^;\\s*(?:total\\s+)?filament used\\s*\\[g\\]\\s*=\\s*(.+)$/im)?.[1]?.trim();
+  return {
+    timeLabel: time && time.length < 80 ? time : undefined,
+    filamentLabel: grams && grams.length < 80 ? grams + " g" : undefined
+  };
+}
+
 type SliceSettings = {
   layerHeight: number;
   nozzle: number;
@@ -137,9 +148,11 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           comparisonUrlsRef.current.push(url);
           let summary: GCodePreviewSummary | undefined;
+          const gcodeText = new TextDecoder().decode(message.gcode);
+          const gcodeStats = readGcodeComparisonStats(gcodeText);
           try {
             const parsed = buildGCodePreview(
-              new TextDecoder().decode(message.gcode), 220, 220,
+              gcodeText, 220, 220,
               Number(message.bedOriginX ?? 110), Number(message.bedOriginY ?? 110)
             );
             const view = sceneRef.current;
@@ -167,7 +180,8 @@ export default function App() {
             state: "done",
             summary,
             gcodeUrl: url,
-            sizeKb: Math.max(1, Math.round(blob.size / 1024))
+            sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+            ...gcodeStats
           }]);
           compareAdvanceRef.current = true;
           return;
@@ -879,6 +893,8 @@ export default function App() {
                   </div>
                   {result.state === "done" && result.summary ? (
                     <div className="comparison-metrics">
+                      {result.timeLabel && <span>Time: {result.timeLabel}</span>}
+                      {result.filamentLabel && <span>Filament: {result.filamentLabel}</span>}
                       <span>{result.summary.extrusionMoves.toLocaleString()} extrusion moves</span>
                       <span>{result.summary.zLevels.toLocaleString()} Z levels</span>
                       <span>{result.sizeKb} KB G-code</span>
