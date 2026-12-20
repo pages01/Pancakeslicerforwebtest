@@ -77,6 +77,7 @@ type SliceSettings = {
   supportSpacing: number;
   seamPosition: string;
   colorChanges: Array<{ layer: number; color: string }>;
+  supportPaint: Array<{ x: number; y: number; z: number; radius: number; role: "support-enforcer" | "support-blocker" }>;
   material: string;
   nonplanarMode: string;
   nonplanarWave: string;
@@ -131,6 +132,9 @@ export default function App() {
   const [supportStyle, setSupportStyle] = useState("normal(auto)");
   const [supportThresholdAngle, setSupportThresholdAngle] = useState(30);
   const [supportSpacing, setSupportSpacing] = useState(2.5);
+  const [supportPaintMode, setSupportPaintMode] = useState<"off" | "support-enforcer" | "support-blocker">("off");
+  const [supportBrushRadius, setSupportBrushRadius] = useState(4);
+  const [supportPaintMarks, setSupportPaintMarks] = useState<Array<{ x: number; y: number; z: number; radius: number; role: "support-enforcer" | "support-blocker" }>>([]);
   const [seamPosition, setSeamPosition] = useState("aligned");
   const [colorChanges, setColorChanges] = useState<Array<{ layer: number; color: string }>>([]);
   const [newColorLayer, setNewColorLayer] = useState(10);
@@ -501,6 +505,47 @@ export default function App() {
     // Transform controls intentionally regenerate both the viewport mesh and the STL sent to the slicer.
   }, [scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient, busy]);
 
+  useEffect(() => {
+    setSupportPaintMarks([]);
+  }, [scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient]);
+
+  useEffect(() => {
+    const view = sceneRef.current;
+    if (!view) return;
+    view.controls.enabled = supportPaintMode === "off";
+  }, [supportPaintMode]);
+
+  useEffect(() => {
+    const view = sceneRef.current;
+    const target = view?.model;
+    if (!target || !supportPaintMarks.length) return;
+    const group = new THREE.Group();
+    group.name = "painted-support-markers";
+    for (const mark of supportPaintMarks) {
+      const geometry = new THREE.SphereGeometry(Math.max(1.2, mark.radius * 0.48), 14, 10);
+      const material = new THREE.MeshBasicMaterial({
+        color: mark.role === "support-enforcer" ? "#42d69b" : "#f16f6f",
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false
+      });
+      const marker = new THREE.Mesh(geometry, material);
+      marker.position.set(mark.x, mark.y, mark.z);
+      group.add(marker);
+    }
+    target.add(group);
+    return () => {
+      target.remove(group);
+      group.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((entry) => entry.dispose());
+        }
+      });
+    };
+  }, [supportPaintMarks, model]);
+
   const importFile = async (file: File) => {
     setBusy(true);
     setNotice("Loading model…");
@@ -526,6 +571,8 @@ export default function App() {
         return;
       }
       sourceModelRef.current = object;
+      setSupportPaintMarks([]);
+      setSupportPaintMode("off");
       setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
       setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
       modelFileRef.current = file;
@@ -614,7 +661,7 @@ export default function App() {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
         layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, seamPosition, colorChanges, material, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: supportPaintMarks, seamPosition, colorChanges, material, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         slantAngle, slantDirection, collisionCheck
@@ -685,7 +732,7 @@ export default function App() {
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
       layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, seamPosition, colorChanges, material, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: supportPaintMarks, seamPosition, colorChanges, material, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       slantAngle, slantDirection, collisionCheck
@@ -746,6 +793,8 @@ export default function App() {
     }
     modelFileRef.current = null;
     sourceModelRef.current = null;
+    setSupportPaintMarks([]);
+    setSupportPaintMode("off");
     if (toolpathRef.current) {
       view?.scene.remove(toolpathRef.current);
       toolpathRef.current.traverse((item) => {
@@ -815,8 +864,37 @@ export default function App() {
             </div>
           </div>
           <div
-            className="viewport"
+            className={supportPaintMode === "off" ? "viewport" : "viewport support-paint-active"}
             ref={mount}
+            onPointerDown={(event) => {
+              if (supportPaintMode === "off" || tab !== "prepare" || !model || event.target !== sceneRef.current?.renderer.domElement) return;
+              const view = sceneRef.current;
+              if (!view?.model) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const rect = view.renderer.domElement.getBoundingClientRect();
+              const pointer = new THREE.Vector2(
+                ((event.clientX - rect.left) / rect.width) * 2 - 1,
+                -((event.clientY - rect.top) / rect.height) * 2 + 1
+              );
+              const raycaster = new THREE.Raycaster();
+              raycaster.setFromCamera(pointer, view.camera);
+              const hit = raycaster.intersectObject(view.model, false)[0];
+              if (!hit) {
+                setNotice("Tap directly on the model surface to place a support marker.");
+                return;
+              }
+              const local = view.model.worldToLocal(hit.point.clone());
+              const mark = {
+                x: Math.round(local.x * 10) / 10,
+                y: Math.round(local.y * 10) / 10,
+                z: Math.round(local.z * 10) / 10,
+                radius: supportBrushRadius,
+                role: supportPaintMode
+              };
+              setSupportPaintMarks((current) => current.length >= 120 ? current : [...current, mark]);
+              setNotice((supportPaintMode === "support-enforcer" ? "Support enforcer" : "Support blocker") + " placed at " + mark.x.toFixed(1) + ", " + mark.y.toFixed(1) + ", " + mark.z.toFixed(1) + " mm.");
+            }}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
             onDrop={(event) => {
               event.preventDefault();
