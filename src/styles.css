@@ -297,3 +297,5 @@ body{overflow:hidden;overscroll-behavior:none}
 .transform-reset-btn{min-height:34px;border:1px solid #414b58;border-radius:6px;background:#222831;color:#b9c3cf;font-size:10px;cursor:pointer}
 .transform-reset-btn:hover{border-color:#9b7542;color:#edc184}
 @media(max-width:850px){.transform-reset-btn{min-height:40px;font-size:11px}}
+
+.brick-toggle{display:flex;align-items:flex-start;gap:9px;padding:10px;border:1px solid #3d4652;border-radius:7px;background:#1d222a;cursor:pointer}.brick-toggle input{flex:0 0 auto;margin:2px 0 0;accent-color:#e2a64f}.brick-toggle>span{display:flex;flex-direction:column;gap:5px;min-width:0}.brick-toggle strong{font-size:10px;line-height:1.4;color:#e4e9ef}.brick-toggle small{font-size:9px;line-height:1.45;color:#929dab}.brick-toggle input:disabled{opacity:.45}.brick-note{margin-top:-4px}
