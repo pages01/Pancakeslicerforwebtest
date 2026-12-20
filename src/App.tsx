@@ -419,6 +419,9 @@ export default function App() {
         return;
       }
       object.userData.isImported = true;
+      // Slicer input meshes are Z-up; the Three.js workspace is Y-up.
+      // Keep the viewport model aligned with the worker and G-code preview.
+      object.rotation.x = -Math.PI / 2;
       if (view.model) {
         view.scene.remove(view.model);
         disposeModel(view.model);
