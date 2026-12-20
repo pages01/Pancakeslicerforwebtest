@@ -347,7 +347,8 @@ export default function App() {
         size: [size.x, size.y, size.z].map((value) => value.toFixed(1)).join(" × ") + " mm",
         vertices
       });
-      setNotice("Model loaded. Rotate with left-drag, pan with right-drag, zoom with scroll.");
+      setNotice("Model loaded. Rotate with touch-drag, pinch to zoom, or use the view controls.");
+      setPanelOpen(false);
       fitView();
     } catch (error) {
       setNotice("Could not read this model: " + (error instanceof Error ? error.message : "unknown error"));
@@ -429,7 +430,8 @@ export default function App() {
             aria-expanded={panelOpen}
             aria-controls="settings-panel"
           >
-            <SlidersHorizontal size={16} /><span>Controls</span>
+            {panelOpen ? <X size={16} /> : <SlidersHorizontal size={16} />}
+            <span>{panelOpen ? "Close" : "Controls"}</span>
           </button>
           <button className="icon-btn header-help" title="Help" aria-label="Help"><CircleHelp size={17} /></button>
           <button className="profile" aria-label="PancakeSlicer profile">PS</button>
