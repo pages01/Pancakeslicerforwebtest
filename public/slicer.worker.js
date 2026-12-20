@@ -155,6 +155,14 @@ async function sliceModel(message) {
       layer_height: activeLayerHeight,
       initial_layer_print_height: activeLayerHeight,
       sparse_infill_density: String(settings.infill ?? 15) + "%",
+      wall_loops: Number(settings.wallLoops ?? 2),
+      top_solid_layers: Number(settings.topLayers ?? 4),
+      bottom_solid_layers: Number(settings.bottomLayers ?? 4),
+      fill_pattern: String(settings.infillPattern || "gyroid"),
+      support_material: settings.supportMode !== "off",
+      support_material_auto: settings.supportMode !== "off",
+      support_material_buildplate_only: settings.supportMode === "buildplate",
+      brim_width: Number(settings.brimWidth ?? 0),
       filament_type: material
     };
     if (isNonplanar) {
