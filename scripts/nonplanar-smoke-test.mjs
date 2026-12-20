@@ -190,6 +190,14 @@ async function main() {
         !/nonplanar_clearance_mode\s*=/.test(gcode)) {
       throw new Error("G-code is missing PancakeSlicer non-planar metadata.");
     }
+    const curvedSurfaces = gcode.match(/;\\s*nonplanar_curved_surfaces\\s*=\\s*(\\d+)\\/(\\d+)/);
+    const curvedLength = gcode.match(/;\\s*curved_extrusion_length_mm\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)/);
+    if (!curvedSurfaces || Number(curvedSurfaces[1]) < 1) {
+      throw new Error("Pancake did not keep any curved top surfaces: " + (gcode.match(/;\\s*planar_fallback_reason\\s*=\\s*(.+)/)?.[1] || "no curved-surface report"));
+    }
+    if (!curvedLength || Number(curvedLength[1]) <= 0) {
+      throw new Error("Pancake did not report any curved extrusion length.");
+    }
     const motion = hasVariableHeightExtrusion(gcode);
     if (motion.variableHeightMoves < 8 || motion.distinctExtrusionZ < 5) {
       throw new Error(
@@ -199,6 +207,9 @@ async function main() {
     }
     console.log("[nonplanar-smoke] PASS " + JSON.stringify({
       bytes: bytes.byteLength,
+      curvedSurfacesKept: Number(curvedSurfaces[1]),
+      curvedSurfacesTotal: Number(curvedSurfaces[2]),
+      curvedExtrusionLengthMm: Number(curvedLength[1]),
       variableHeightMoves: motion.variableHeightMoves,
       distinctExtrusionZ: motion.distinctExtrusionZ,
       warnings: plate.warnings?.length ?? 0
