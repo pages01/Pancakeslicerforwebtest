@@ -166,6 +166,8 @@ async function sliceModel(message) {
         sparse_infill_density: String(settings.infill ?? 15) + "%",
         filament_type: settings.material,
         nonplanar_mode: nonplanarMode,
+        nonplanar_top_shells: nonplanarMode === "nonplanar_top" ? 3 : 0,
+        nonplanar_curved_top_layers: nonplanarMode === "nonplanar_top" ? 3 : 0,
         nonplanar_head: "flashforge-ad5m",
         nonplanar_head_snapshot: await loadAd5mHeadSnapshot(),
         nonplanar_collision_check: "block",

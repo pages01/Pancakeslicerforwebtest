@@ -136,6 +136,7 @@ async function main() {
       layer_height: 0.2,
       initial_layer_print_height: 0.2,
       nonplanar_mode: "nonplanar_top",
+      nonplanar_top_shells: 3,
       nonplanar_curved_top_layers: 3,
       nonplanar_head: "flashforge-ad5m",
       nonplanar_head_snapshot: JSON.stringify(headSnapshot),
