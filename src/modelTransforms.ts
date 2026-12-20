@@ -84,7 +84,7 @@ function scoreOrientation(faces: FaceSample[], rotation: THREE.Quaternion) {
     const a = face.a.clone().applyQuaternion(rotation);
     const b = face.b.clone().applyQuaternion(rotation);
     const c = face.c.clone().applyQuaternion(rotation);
-    min.min(a, b, c); max.max(a, b, c);
+    min.min(a); min.min(b); min.min(c); max.max(a); max.max(b); max.max(c);
     const center = a.clone().add(b).add(c).multiplyScalar(1 / 3);
     const normal = face.normal.clone().applyQuaternion(rotation);
     totalArea += face.area;
