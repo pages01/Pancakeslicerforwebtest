@@ -30,7 +30,7 @@ function makeLineSegments(
   for (let i = 0; i < values.length; i += 3) {
     positions[i] = values[i] - bedOriginX;
     positions[i + 1] = values[i + 2];
-    positions[i + 2] = values[i + 1] - bedOriginY;
+    positions[i + 2] = -(values[i + 1] - bedOriginY);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
