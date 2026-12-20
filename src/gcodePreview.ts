@@ -21,14 +21,16 @@ function makeLineSegments(
   color: string,
   opacity: number,
   bedWidth: number,
-  bedDepth: number
+  bedDepth: number,
+  bedOriginX: number,
+  bedOriginY: number
 ): THREE.LineSegments | null {
   if (values.length === 0) return null;
   const positions = new Float32Array(values.length);
   for (let i = 0; i < values.length; i += 3) {
-    positions[i] = values[i] - bedWidth / 2;
+    positions[i] = values[i] - bedOriginX;
     positions[i + 1] = values[i + 2];
-    positions[i + 2] = values[i + 1] - bedDepth / 2;
+    positions[i + 2] = values[i + 1] - bedOriginY;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -51,7 +53,9 @@ function makeLineSegments(
 export function buildGCodePreview(
   source: string,
   bedWidth = 220,
-  bedDepth = 220
+  bedDepth = 220,
+  bedOriginX = bedWidth / 2,
+  bedOriginY = bedDepth / 2
 ): GCodePreview | null {
   let x = 0;
   let y = 0;
@@ -147,8 +151,8 @@ export function buildGCodePreview(
   if (extrusion.length === 0) return null;
   const group = new THREE.Group();
   group.name = "gcode-toolpath-preview";
-  const extrusionLines = makeLineSegments(extrusion, "#e9a84a", 1, bedWidth, bedDepth);
-  const travelLines = makeLineSegments(travel, "#6b91bd", 0.62, bedWidth, bedDepth);
+  const extrusionLines = makeLineSegments(extrusion, "#e9a84a", 1, bedWidth, bedDepth, bedOriginX, bedOriginY);
+  const travelLines = makeLineSegments(travel, "#6b91bd", 0.62, bedWidth, bedDepth, bedOriginX, bedOriginY);
   if (extrusionLines) group.add(extrusionLines);
   if (travelLines) group.add(travelLines);
 

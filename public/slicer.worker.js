@@ -76,6 +76,48 @@ function getTemperatures(material) {
   return { nozzle: 220, bed: 55 };
 }
 
+function getStlBounds(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 84) {
+    throw new Error("The converted mesh is too small to be a valid STL.");
+  }
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  const includeVertex = (x, y, z) => {
+    if (![x, y, z].every(Number.isFinite)) return;
+    minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); maxZ = Math.max(maxZ, z);
+  };
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const triangleCount = view.getUint32(80, true);
+  if (84 + triangleCount * 50 === bytes.byteLength) {
+    for (let face = 0; face < triangleCount; face++) {
+      const faceOffset = 84 + face * 50 + 12;
+      for (let vertex = 0; vertex < 3; vertex++) {
+        const offset = faceOffset + vertex * 12;
+        includeVertex(
+          view.getFloat32(offset, true),
+          view.getFloat32(offset + 4, true),
+          view.getFloat32(offset + 8, true)
+        );
+      }
+    }
+  } else {
+    const text = new TextDecoder().decode(bytes);
+    const vertexPattern = /\\bvertex\\s+([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)\\s+([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)\\s+([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)/gi;
+    for (const match of text.matchAll(vertexPattern)) {
+      includeVertex(Number(match[1]), Number(match[2]), Number(match[3]));
+    }
+  }
+  if (![minX, minY, minZ, maxX, maxY, maxZ].every(Number.isFinite)) {
+    throw new Error("The STL contains no valid triangle vertices.");
+  }
+  if (maxX - minX <= 0 || maxY - minY <= 0 || maxZ - minZ < 0) {
+    throw new Error("The STL has invalid or degenerate bounds.");
+  }
+  return { minX, minY, minZ, maxX, maxY, maxZ };
+}
+
 async function sliceModel(message) {
   if (slicing) throw new Error("A slice is already running.");
   slicing = true;
@@ -144,7 +186,13 @@ async function sliceModel(message) {
       throw new Error("The model did not convert into a valid STL mesh.");
     }
 
-    const plateOffset = isNonplanar ? 0 : 110;
+    const bounds = getStlBounds(meshBytes);
+    const bedOrigin = isNonplanar ? 0 : 110;
+    // Centre the raw mesh on the selected bed and put its lowest point at Z=0.
+    // The visible Three.js model uses the same normalization.
+    const offsetX = bedOrigin - (bounds.minX + bounds.maxX) / 2;
+    const offsetY = bedOrigin - (bounds.minY + bounds.maxY) / 2;
+    const offsetZ = -bounds.minZ;
     const manifest = {
       schemaVersion: "0.7.0",
       plates: [{ id: "plate-0", label: "Plate 1", index: 0 }],
@@ -160,9 +208,9 @@ async function sliceModel(message) {
         plateId: "plate-0",
         transform: {
           matrix: [
-            1, 0, 0, plateOffset,
-            0, 1, 0, plateOffset,
-            0, 0, 1, 0,
+            1, 0, 0, offsetX,
+            0, 1, 0, offsetY,
+            0, 0, 1, offsetZ,
             0, 0, 0, 1
           ]
         }
@@ -210,6 +258,8 @@ async function sliceModel(message) {
       type: "slice-result",
       fileName: safeName + ".gcode",
       gcode: gcode.buffer,
+      bedOriginX: bedOrigin,
+      bedOriginY: bedOrigin,
       statistics: plate.statistics || {}
     }, [gcode.buffer]);
   } finally {

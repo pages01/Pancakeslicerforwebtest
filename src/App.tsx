@@ -20,6 +20,8 @@ type WorkerMessage = {
   gcode?: ArrayBuffer;
   fileName?: string;
   statistics?: Record<string, unknown>;
+  bedOriginX?: number;
+  bedOriginY?: number;
 };
 type SliceSettings = {
   layerHeight: number;
@@ -74,7 +76,13 @@ export default function App() {
       } else if (message.type === "slice-result" && message.gcode) {
         setBusy(false);
         try {
-          const parsed = buildGCodePreview(new TextDecoder().decode(message.gcode));
+          const parsed = buildGCodePreview(
+            new TextDecoder().decode(message.gcode),
+            220,
+            220,
+            Number(message.bedOriginX ?? 110),
+            Number(message.bedOriginY ?? 110)
+          );
           const view = sceneRef.current;
           if (parsed && view) {
             if (toolpathRef.current) {
