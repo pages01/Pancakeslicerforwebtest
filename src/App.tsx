@@ -670,7 +670,7 @@ export default function App() {
         <span className="toast-icon">{notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("error") ? <TriangleAlert size={15} /> : busy ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}</span>
         {notice}
       </div>
-      <input ref={fileInput} type="file" accept=".stl,.obj" hidden onChange={(event) => {
+      <input ref={fileInput} type="file" aria-label="Choose an STL or OBJ model" hidden onChange={(event) => {
         const file = event.target.files?.[0];
         if (file) void importFile(file);
         event.currentTarget.value = "";
