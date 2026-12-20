@@ -104,7 +104,7 @@ function getStlBounds(bytes) {
     }
   } else {
     const text = new TextDecoder().decode(bytes);
-    const vertexPattern = /\\bvertex\\s+([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)\\s+([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)\\s+([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)/gi;
+    const vertexPattern = /\bvertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/gi;
     for (const match of text.matchAll(vertexPattern)) {
       includeVertex(Number(match[1]), Number(match[2]), Number(match[3]));
     }
