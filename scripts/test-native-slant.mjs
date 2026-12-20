@@ -6,6 +6,8 @@ const context = {};
 context.self = context;
 context.TextEncoder = TextEncoder;
 context.TextDecoder = TextDecoder;
+context.Uint8Array = Uint8Array;
+context.DataView = DataView;
 vm.runInNewContext(readFileSync(new URL("../public/nonplanar-slant.js", import.meta.url), "utf8"), context);
 const slant = context.PancakeNativeSlant;
 assert.ok(slant, "native Slant module is exposed to the worker");
@@ -24,7 +26,7 @@ function cubeStl() {
   return output;
 }
 
-const envelope={calibrated:true,boxes:[],margin:0,lateral_margin:0,contact_tolerance:0};
+const envelope={calibrated:true,boxes:[{min:[-1,-1,100],max:[1,1,110],nozzle:false}],margin:0,lateral_margin:0,contact_tolerance:0};
 const prepared=slant.prepareStl(cubeStl(),{x:-10,y:-10,z:0},{
   layerHeight:0.2,firstLayer:0.2,nozzle:0.4,angle:10,direction:0,headSnapshot:{envelope}
 });
