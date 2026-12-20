@@ -7,6 +7,8 @@ on:
       - ".github/workflows/build-pancake-wasm.yml"
       - "scripts/prepare-pancake-wasm.py"
       - "scripts/nonplanar-smoke-test.mjs"
+      - "public/profiles/flashforge-ad5m-0.4.json"
+      - "public/profiles/nonplanar/flashforge-ad5m-snapshot.json"
       - "licenses/SOURCE-PROVENANCE.txt"
   workflow_dispatch:
 
@@ -15,7 +17,7 @@ permissions:
 
 concurrency:
   group: pancake-wasm-engine
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
