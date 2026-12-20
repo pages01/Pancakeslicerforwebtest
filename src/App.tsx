@@ -61,6 +61,12 @@ type SliceSettings = {
   layerHeight: number;
   nozzle: number;
   infill: number;
+  wallLoops: number;
+  topLayers: number;
+  bottomLayers: number;
+  infillPattern: string;
+  supportMode: string;
+  brimWidth: number;
   material: string;
   nonplanarMode: string;
   nonplanarWave: string;
@@ -103,6 +109,12 @@ export default function App() {
   const [layerHeight, setLayerHeight] = useState(0.20);
   const [nozzle, setNozzle] = useState(0.4);
   const [infill, setInfill] = useState(15);
+  const [wallLoops, setWallLoops] = useState(2);
+  const [topLayers, setTopLayers] = useState(4);
+  const [bottomLayers, setBottomLayers] = useState(4);
+  const [infillPattern, setInfillPattern] = useState("gyroid");
+  const [supportMode, setSupportMode] = useState("off");
+  const [brimWidth, setBrimWidth] = useState(0);
   const [scaleUniform, setScaleUniform] = useState(100);
   const [scaleX, setScaleX] = useState(100);
   const [scaleY, setScaleY] = useState(100);
@@ -569,7 +581,7 @@ export default function App() {
     try {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
-        layerHeight, nozzle, infill, material, nonplanarMode,
+        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, material, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         slantAngle, slantDirection, collisionCheck
@@ -639,7 +651,7 @@ export default function App() {
     comparisonUrlsRef.current = [];
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
-      layerHeight, nozzle, infill, material, nonplanarMode,
+      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, material, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       slantAngle, slantDirection, collisionCheck
@@ -911,6 +923,29 @@ export default function App() {
           </div>
           <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
             <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
+          </div>
+          <div className="section-title settings-title"><span>STRENGTH & SUPPORTS</span></div>
+          <div className="range-field"><div><span>Wall loops</span><b>{wallLoops}</b></div>
+            <input type="range" min="1" max="6" step="1" value={wallLoops} onChange={(event) => setWallLoops(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Top solid layers</span><b>{topLayers}</b></div>
+            <input type="range" min="0" max="10" step="1" value={topLayers} onChange={(event) => setTopLayers(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Bottom solid layers</span><b>{bottomLayers}</b></div>
+            <input type="range" min="0" max="10" step="1" value={bottomLayers} onChange={(event) => setBottomLayers(Number(event.target.value))} />
+          </div>
+          <label className="field-label">Infill pattern
+            <select value={infillPattern} onChange={(event) => setInfillPattern(event.target.value)}>
+              <option value="gyroid">Gyroid</option><option value="grid">Grid</option><option value="honeycomb">Honeycomb</option><option value="rectilinear">Rectilinear</option>
+            </select>
+          </label>
+          <label className="field-label">Support material
+            <select value={supportMode} onChange={(event) => setSupportMode(event.target.value)}>
+              <option value="off">Off</option><option value="buildplate">Touching build plate</option><option value="everywhere">Everywhere</option>
+            </select>
+          </label>
+          <div className="range-field"><div><span>Brim width</span><b>{brimWidth.toFixed(1)} mm</b></div>
+            <input type="range" min="0" max="10" step="0.5" value={brimWidth} onChange={(event) => setBrimWidth(Number(event.target.value))} />
           </div>
           <div className="section-title settings-title"><span>NON-PLANAR SLICING</span><span className="mode-tag">PANCAKE</span></div>
           <label className="field-label">Slicing mode
