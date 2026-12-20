@@ -33,9 +33,13 @@ type SliceSettings = {
   waveAmplitude: number;
   waveWavelength: number;
   wavePattern: string;
+  waveDirection: number;
   curvedMaxAngle: number;
   curvedTopLayers: number;
+  curvedTopShells: number;
+  curvedBottomShells: number;
   slantAngle: number;
+  slantDirection: number;
   collisionCheck: string;
 };
 
@@ -69,9 +73,13 @@ export default function App() {
   const [waveAmplitude, setWaveAmplitude] = useState(0.4);
   const [waveWavelength, setWaveWavelength] = useState(30);
   const [wavePattern, setWavePattern] = useState("waves");
+  const [waveDirection, setWaveDirection] = useState(45);
   const [curvedMaxAngle, setCurvedMaxAngle] = useState(30);
   const [curvedTopLayers, setCurvedTopLayers] = useState(3);
+  const [curvedTopShells, setCurvedTopShells] = useState(3);
+  const [curvedBottomShells, setCurvedBottomShells] = useState(0);
   const [slantAngle, setSlantAngle] = useState(15);
+  const [slantDirection, setSlantDirection] = useState(-1);
   const [collisionCheck, setCollisionCheck] = useState("block");
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -360,8 +368,9 @@ export default function App() {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
         layerHeight, nozzle, infill, material, nonplanarMode,
-        nonplanarWave, waveAmplitude, waveWavelength, wavePattern,
-        curvedMaxAngle, curvedTopLayers, slantAngle, collisionCheck
+        nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
+        curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
+        slantAngle, slantDirection, collisionCheck
       };
       worker.postMessage({
         type: "slice",
@@ -547,14 +556,30 @@ export default function App() {
                 </div>
               </label>
               {(nonplanarMode === "nonplanar_top" || nonplanarMode === "smooth_morph" || nonplanarMode === "conformal_layers") && (
-                <div className="range-field"><div><span>Curved top layers</span><b>{curvedTopLayers}</b></div>
-                  <input type="range" min="1" max="8" step="1" value={curvedTopLayers} onChange={(event) => setCurvedTopLayers(Number(event.target.value))} />
-                </div>
+                <>
+                  <div className="range-field"><div><span>Curved top layers</span><b>{curvedTopLayers}</b></div>
+                    <input type="range" min="1" max="8" step="1" value={curvedTopLayers} onChange={(event) => setCurvedTopLayers(Number(event.target.value))} />
+                  </div>
+                  <div className="range-field"><div><span>Curved top shells</span><b>{curvedTopShells}</b></div>
+                    <input type="range" min="0" max="8" step="1" value={curvedTopShells} onChange={(event) => setCurvedTopShells(Number(event.target.value))} />
+                  </div>
+                  <div className="range-field"><div><span>Curved bottom shells</span><b>{curvedBottomShells}</b></div>
+                    <input type="range" min="0" max="6" step="1" value={curvedBottomShells} onChange={(event) => setCurvedBottomShells(Number(event.target.value))} />
+                  </div>
+                </>
               )}
               {nonplanarMode === "slant" && (
-                <div className="range-field"><div><span>Slant angle</span><b>{slantAngle}°</b></div>
-                  <input type="range" min="1" max="45" step="1" value={slantAngle} onChange={(event) => setSlantAngle(Number(event.target.value))} />
-                </div>
+                <>
+                  <div className="range-field"><div><span>Slant angle</span><b>{slantAngle}°</b></div>
+                    <input type="range" min="1" max="45" step="1" value={slantAngle} onChange={(event) => setSlantAngle(Number(event.target.value))} />
+                  </div>
+                  <label className="field-label">Slant direction
+                    <select value={slantDirection} onChange={(event) => setSlantDirection(Number(event.target.value))}>
+                      <option value={-1}>Auto · choose best direction</option>
+                      <option value={0}>0° · +X</option><option value={45}>45°</option><option value={90}>90° · +Y</option><option value={135}>135°</option><option value={180}>180° · −X</option><option value={225}>225°</option><option value={270}>270° · −Y</option><option value={315}>315°</option>
+                    </select>
+                  </label>
+                </>
               )}
               <label className="field-label">Non-planar wave overlay
                 <select value={nonplanarWave} onChange={(event) => setNonplanarWave(event.target.value)}>
@@ -574,6 +599,11 @@ export default function App() {
                   <div className="range-field"><div><span>Wave wavelength</span><b>{waveWavelength} mm</b></div>
                     <input type="range" min="5" max="100" step="1" value={waveWavelength} onChange={(event) => setWaveWavelength(Number(event.target.value))} />
                   </div>
+                  {wavePattern === "waves" && (
+                    <div className="range-field"><div><span>Wave direction</span><b>{waveDirection}°</b></div>
+                      <input type="range" min="0" max="360" step="5" value={waveDirection} onChange={(event) => setWaveDirection(Number(event.target.value))} />
+                    </div>
+                  )}
                 </>
               )}
               <label className="field-label">Head-clearance policy
