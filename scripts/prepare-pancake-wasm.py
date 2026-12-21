@@ -258,6 +258,8 @@ endif()"""
     # This browser build accepts STL/OBJ. Pancake's Assimp scene importer adds
     # FBX/GLB and textured-scene paths; preserve its API while reporting these
     # unsupported formats instead of linking native Assimp into WebAssembly.
+    # Texture-painting sources depend on OpenCV and are not needed for the
+    # STL/OBJ geometry-only workflow supported by this browser build.
     overrides = builder / "overrides/src/libslic3r/Format"
     overrides.mkdir(parents=True, exist_ok=True)
     (overrides / "AssimpImport.cpp").write_text(
@@ -287,6 +289,9 @@ bool load_assimp_textured_model(const std::string &, TexturedMesh &, std::string
             + "\nif(SLIC3R_WASM)\n"
             + "  set_source_files_properties(\n"
             + f'    "{source_dir}/Format/AssimpImport.cpp"\n'
+            + f'    "{source_dir}/TexturePainting.cpp"\n'
+            + f'    "{source_dir}/TextureToColor/TextureToColor.cpp"\n'
+            + f'    "{source_dir}/TextureToColor/ColorUtils.cpp"\n'
             + "    PROPERTIES HEADER_FILE_ONLY TRUE\n"
             + "  )\n"
             + "  target_sources(libslic3r PRIVATE\n"
