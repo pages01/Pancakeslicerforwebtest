@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import {
   ChevronDown, Download, FilePlus2, FolderOpen, Layers3, Library,
   Maximize2, PackageOpen, Printer, RotateCcw, Trash2
@@ -27,7 +28,7 @@ type Props = {
   onSelectDevices: () => void;
 };
 
-function closeMenu(event: React.MouseEvent<HTMLElement>) {
+function closeMenu(event: MouseEvent<HTMLElement>) {
   event.currentTarget.closest("details")?.removeAttribute("open");
 }
 
