@@ -76,3 +76,27 @@ body { background: var(--canvas); color: var(--ink); }
   .pancake-page-tabs button { padding-inline: 7px; }
   .pancake-header-actions > .pancake-action:nth-child(2) { display: none; }
 }
+
+/* The sidebar controls use PancakeSlicer's compact, flat settings-rail rhythm. */
+.workspace-page .right-panel { border-color: var(--line); background: var(--panel); }
+.workspace-page .inspector-title { min-height: 42px; padding: 8px 12px; background: var(--chrome-raised); }
+.workspace-page .inspector-title h2 { font: var(--t-title); letter-spacing: 0; }
+.workspace-page .profile-summary { margin: 10px; padding: 9px; border-radius: var(--r-2); border-color: var(--line); background: var(--group-fill); }
+.workspace-page .section-tabs { margin: 0; padding: 7px 10px; gap: 4px; border-radius: 0; border-bottom: 1px solid var(--line); background: var(--chrome-raised); }
+.workspace-page .section-tabs button { min-height: 30px; border-radius: 3px; color: var(--ink-2); font: var(--t-body); }
+.workspace-page .section-tabs [aria-pressed=true] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.workspace-page .setting-fields { gap: 12px; padding: 10px 12px 14px; }
+.workspace-page .control-group { border-top: 1px solid var(--line); }
+.workspace-page .control-group summary { min-height: 34px; padding: 0 10px; background: var(--section-header); font: var(--t-label); }
+.workspace-page .control-group > div { padding-inline: 10px; }
+.workspace-page .range-field b, .workspace-page .transform-heading span { color: var(--accent); }
+.workspace-page .field-label select, .workspace-page .color-change-editor input,
+.workspace-page .exact-rotation-grid input, .workspace-page .sample-slope select {
+  min-height: var(--h-field); border-radius: var(--control-radius); background: var(--control-bg);
+  color: var(--ink); border: 1px solid var(--border-control);
+}
+.workspace-page input[type="range"] { accent-color: var(--accent); }
+.workspace-page .slice-actions { border-top-color: var(--line); }
+@media (min-width: 55.01rem) {
+  .workspace-page .right-panel { min-height: 100%; }
+}
