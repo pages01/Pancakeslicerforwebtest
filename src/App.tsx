@@ -5,6 +5,8 @@ import {
   ZoomIn, ZoomOut, X, Plus, Trash2, Sparkles, Palette, Move3d, Library, ChevronRight, CircleHelp, Check
 } from "lucide-react";
 import PrinterControl, { pairedKey } from "./PrinterControl";
+import DeviceProfiles from "./DeviceProfiles";
+import { DeviceLink } from "./deviceLink";
 import { CanvasPlateRenderer } from "./CanvasPlateRenderer";
 import { makeFlutedVase } from "./flutedVase";
 import * as THREE from "three";
@@ -99,6 +101,9 @@ type SliceSettings = {
 };
 
 export default function App() {
+  const [deviceLink] = useState(() => new DeviceLink());
+  const [, setDeviceRevision] = useState(0);
+  useEffect(() => { const unsubscribe = deviceLink.subscribe(() => setDeviceRevision(n => n + 1)); deviceLink.start(); return () => { unsubscribe(); deviceLink.stop(); }; }, [deviceLink]);
   const mount = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<{
     scene: THREE.Scene;
@@ -169,7 +174,7 @@ export default function App() {
   const [slantDirection, setSlantDirection] = useState(-1);
   const [collisionCheck, setCollisionCheck] = useState("block");
   const [conicalAngle, setConicalAngle] = useState(3);
-  const [page, setPage] = useState<"workspace" | "printer">(location.hash === "#printer" ? "printer" : "workspace");
+  const [page, setPage] = useState<"workspace" | "printer" | "devices">(location.hash === "#printer" ? "printer" : "workspace");
   const [section, setSection] = useState<"process" | "model" | "filament">("process");
   const samplesDialog = useRef<HTMLDialogElement>(null);
   const [sourceRevision, setSourceRevision] = useState(0);
@@ -180,11 +185,15 @@ export default function App() {
   const [printerPaired, setPrinterPaired] = useState(false);
   const [sending, setSending] = useState(false);
   const [localPancake, setLocalPancake] = useState(false);
+  deviceLink.sliceReady = planarEngineReady;
+  deviceLink.nativeReady = localPancake;
+  deviceLink.printerReady = printerPaired;
+  const remoteHost = deviceLink.chosen("host");
   const pancakeReady = nonplanarEngineReady || localPancake;
   const useLocalEngine = localPancake && (nonplanarMode !== "off" && nonplanarMode !== "conical" || !planarEngineReady && nonplanarMode === "off");
   const nativeMode = (nonplanarMode === "slant" && !localPancake) || nonplanarMode === "conical";
   const needsPancake = nonplanarMode !== "off" && !nativeMode;
-  const modeReady = useLocalEngine || (needsPancake ? pancakeReady : planarEngineReady);
+  const modeReady = Boolean(remoteHost && (needsPancake ? remoteHost.native : remoteHost.slicer)) || useLocalEngine || (needsPancake ? pancakeReady : planarEngineReady);
   const reviewRequired = nativeMode && collisionCheck !== "warn";
 
   const [sampleSlopes, setSampleSlopes] = useState<Record<string, number>>({});
@@ -644,6 +653,24 @@ export default function App() {
 
 
 
+  deviceLink.handler = async (op, packet, signal) => {
+    if (op !== "slice" || !packet.bytes) throw new Error("This device cannot perform that action.");
+    const remoteWorker = new Worker(import.meta.env.BASE_URL + "slicer.worker.js");
+    try {
+      return await new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("Device disconnected.")), { once: true });
+        remoteWorker.onerror = event => reject(new Error(event.message));
+        remoteWorker.onmessage = event => {
+          const message = event.data as WorkerMessage;
+          if (message.type === "slice-result" && message.gcode) resolve({ args: { fileName: message.fileName, postProcessReport: message.postProcessReport, bedOriginX: message.bedOriginX, bedOriginY: message.bedOriginY }, bytes: message.gcode });
+          if (message.type === "slice-error") reject(new Error(message.message || "Slicing failed."));
+        };
+        const settings = packet.args.settings as SliceSettings;
+        remoteWorker.postMessage({ type: "slice", model: packet.bytes, extension: packet.args.extension, fileName: packet.args.fileName, settings, localKey: settings.nonplanarMode !== "off" && settings.nonplanarMode !== "conical" && pairedKey() ? pairedKey() : undefined }, [packet.bytes!]);
+      });
+    } finally { remoteWorker.terminate(); }
+  };
+
   const slice = async () => {
     const file = modelFileRef.current;
     const worker = workerRef.current;
@@ -665,6 +692,12 @@ export default function App() {
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         conicalAngle, slantAngle, slantDirection, collisionCheck
       };
+      if (remoteHost) {
+        setNotice("Slicing on " + remoteHost.label + "…");
+        const result = await deviceLink.call(remoteHost, "slice", { settings, extension: file.name.split(".").pop()?.toLowerCase() || "stl", fileName: file.name }, buffer);
+        worker.dispatchEvent(new MessageEvent("message", { data: { type: "slice-result", ...result.args, gcode: result.bytes } }));
+        return;
+      }
       worker.postMessage({
         type: "slice",
         localKey: useLocalEngine ? pairedKey() : undefined,
@@ -862,11 +895,13 @@ export default function App() {
           <div className="brand"><div className="brand-mark"><Layers3 strokeWidth={2.1} size={25} /></div><div>Adventurer <strong>5M</strong> <span>Suite</span></div></div>
           <nav className="page-nav" aria-label="Main navigation">
             <button aria-current={page === "workspace" ? "page" : undefined} onClick={() => setPage("workspace")}><Grid2X2 size={15} />Workspace</button>
+            <button aria-current={page === "devices" ? "page" : undefined} onClick={() => setPage("devices")}><Cpu size={16} />Devices</button>
             <button aria-current={page === "printer" ? "page" : undefined} onClick={() => setPage("printer")}><Printer size={16} />Printer</button>
           </nav>
           <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Local engine ready" : "Engine status"}</div>
         </div>
       </header>
+      {page === "devices" && <DeviceProfiles link={deviceLink} />}
       {page === "printer" && <PrinterControl onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />}
       <main className="workspace-page" hidden={page !== "workspace"}>
         <div className="workspace-heading">

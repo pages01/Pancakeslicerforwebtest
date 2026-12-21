@@ -1,0 +1,8 @@
+.devices-page { max-width: 800px; margin: 0 auto; padding: 32px 20px 80px; }
+.devices-page h1 { font-size: 1.7rem; }
+.devices-card { background: white; border: 1px solid #dce5dc; border-radius: 16px; padding: 24px; display: grid; gap: 14px; }
+.devices-card h2, .devices-card h3, .devices-card p { margin: 0; }
+.devices-card label { display: grid; gap: 6px; font-weight: 600; }
+.devices-card input, .devices-card select { padding: 10px; border: 1px solid #b9c8bb; border-radius: 8px; font: inherit; min-width: 0; }
+.devices-card button { justify-self: start; }
+.profile-code { font: 600 1.1rem monospace; overflow-wrap: anywhere; background: #eff6ef; border-radius: 8px; padding: 12px; }
