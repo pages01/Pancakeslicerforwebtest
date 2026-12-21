@@ -985,7 +985,7 @@ export default function App() {
         tab={tab}
         previewReady={!!previewSummary}
         engine={engine}
-        engineReady={planarEngineReady}
+        engineReady={modeReady}
         busy={busy}
         loadingSample={!!loadingSample}
         slicingEnabled={slicingEnabled}
@@ -1170,7 +1170,7 @@ export default function App() {
 
         </div>
         <aside className="right-panel" ref={inspector} aria-label="Print configuration">
-          <div className="inspector-title"><span className="settings-icon"><SlidersHorizontal size={18}/></span><h2>Print setup</h2></div>
+          <div className="inspector-title"><span className="settings-icon"><SlidersHorizontal size={18}/></span><h2>Settings</h2></div>
           <div className="profile-summary"><div className="machine-icon"><Printer size={24} strokeWidth={1.6} /></div><div><strong>Adventurer 5M</strong><span>0.4 mm nozzle · Single extruder</span></div></div>
           <div className="section-tabs" aria-label="Print setup sections">{(["process","model","filament"] as const).map(key => <button key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{key === "process" ? "Process" : key === "model" ? "Model" : "Filament"}</button>)}</div>
           <fieldset className="setting-fields" disabled={busy || loadingSample !== null}>
