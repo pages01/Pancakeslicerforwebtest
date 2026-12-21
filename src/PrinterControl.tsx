@@ -4,7 +4,7 @@ import { Cable, Layers, Printer, Thermometer, Wifi } from "lucide-react";
 import "./printer-control.css";
 import type { Device, DeviceLink } from "./deviceLink";
 
-interface Status {
+export interface Status {
   name: string;
   state: string;
   firmware: string;
@@ -14,6 +14,8 @@ interface Status {
   nozzleTarget: number | null;
   bed: number | null;
   bedTarget: number | null;
+  layer?: number | null; totalLayers?: number | null; elapsed?: number | null; remaining?: number | null;
+  speed?: number | null; fan?: number | null; material?: string; error?: string;
 }
 
 const isBridge = () => document.querySelector('meta[name="ad5m-bridge"]')?.getAttribute("content") === "1";
@@ -65,7 +67,7 @@ function ConnectionGuide({ local }: { local: boolean }) {
   </section>;
 }
 
-export default function PrinterControl({ link, remote, onNative, onPrinter, onWorkspace }: { link: DeviceLink; remote?: Device; onNative: (ready: boolean) => void; onPrinter: (ready: boolean) => void; onWorkspace: () => void }) {
+export default function PrinterControl({ link, remote, remoteMissing, onStatus, onNative, onPrinter, onWorkspace }: { link: DeviceLink; remote?: Device; remoteMissing: boolean; onStatus: (status: Status | null) => void; onNative: (ready: boolean) => void; onPrinter: (ready: boolean) => void; onWorkspace: () => void }) {
   const [nativeReady, setNativeReady] = useState(false);
   const local = isBridge();
   const [key, setKey] = useState(activeKey);
@@ -80,6 +82,7 @@ export default function PrinterControl({ link, remote, onNative, onPrinter, onWo
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
+    if (remoteMissing) { setStatus(null); onStatus(null); return; }
     if ((!local || !key) && !remote) return;
     const controller = new AbortController();
     let timer: number;
@@ -95,11 +98,11 @@ export default function PrinterControl({ link, remote, onNative, onPrinter, onWo
         }
         const state = remote ? (await link.call(remote, "status", {})).args as unknown as Status : await api<Status>("status", key, {}, controller.signal);
         if (controller.signal.aborted) return;
-        setStatus(state); if (!remote) onPrinter(true);
+        setStatus(state); onStatus(state); if (!remote) onPrinter(true);
         setFault("");
       } catch (err) {
         if (controller.signal.aborted) return;
-        setStatus(null); if (!remote) onPrinter(false);
+        setStatus(null); onStatus(null); if (!remote) onPrinter(false);
         setFault(err instanceof ApiError ? err.message : "Lost contact with the bridge. Reconnecting…");
         if (err instanceof ApiError && err.code === 401) {
           activeKey = ""; onNative(false);
@@ -111,7 +114,7 @@ export default function PrinterControl({ link, remote, onNative, onPrinter, onWo
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [local, key, revision, remote?.id, link]);
+  }, [local, key, revision, remote?.id, remoteMissing, link]);
 
   function pair(e: FormEvent) {
     e.preventDefault();
@@ -134,7 +137,7 @@ export default function PrinterControl({ link, remote, onNative, onPrinter, onWo
   }
 
   async function command(action: string, target?: number) {
-    if (!status || busy || (!key && !remote)) return;
+    if (!status || busy || remoteMissing || (!key && !remote)) return;
     setBusy(true); setNotice("");
     try {
       if (remote) await link.call(remote, "command", { action, target });
@@ -156,7 +159,8 @@ export default function PrinterControl({ link, remote, onNative, onPrinter, onWo
       <header className="pc-heading"><div><h1>Printer control</h1><p>Flashforge Adventurer 5M · {remote ? "via " + remote.label : "Single extruder"}</p></div>
         <span className={'pc-status' + (status ? " pc-online" : "")}><Wifi size={15} />{status ? "Connected" : "Disconnected"}</span>
       </header>
-      {!status && <div className="pc-grid">
+      {remoteMissing && <p className="pc-error">The selected printer device is offline. Reconnect it or change the printer connection in Devices.</p>}
+      {!status && !remoteMissing && <div className="pc-grid">
         <section className="pc-card">
           <h2><Printer size={20} /> {paired ? "Printer connection" : local ? "Pair this browser" : "Connect your printer"}</h2>
           <p>{paired ? (printerConfigured ? "Checking the configured printer on your network." : "Enter the details shown on the printer. The bridge keeps this connection in memory until it stops.") : local ? "Use the pairing key from the computer running the bridge." : "The suite connects through a computer on your printer’s Wi-Fi. Open the suite from that computer’s bridge address to see live temperatures and control a print."}</p>
@@ -213,7 +217,7 @@ export default function PrinterControl({ link, remote, onNative, onPrinter, onWo
       {local && paired && key && <section className="pc-card native-card"><h2><Layers size={18} /> PancakeSlicer engine</h2><p>{nativeReady ? "Your local engine is ready. Open the workspace and choose Curved tops, Smooth morph or Slant." : "Install PancakeSlicer on this computer to enable its native non-planar modes. Browser modes are available in the workspace."}</p><button onClick={onWorkspace}>Open workspace</button></section>}
       {notice && <p role="status" className="pc-notice">{notice}</p>}
       {local && key && <button className="pc-disconnect" disabled={busy} onClick={() => {
-        activeKey = ""; onNative(false); onPrinter(false); setKey(""); setPaired(false); setFault(""); setStatus(null); setNotice("");
+        activeKey = ""; onNative(false); onPrinter(false); onStatus(null); setKey(""); setPaired(false); setFault(""); setStatus(null); setNotice("");
       }}>Disconnect browser</button>}
     </div>
   </div>;

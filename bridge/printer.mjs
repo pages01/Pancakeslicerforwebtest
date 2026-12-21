@@ -38,7 +38,12 @@ export function printerClient({ address, serial, code }, transport = fetch) {
       firmware: String(detail.firmwareVersion || ''), job: String(detail.printFileName || ''),
       progress: numeric(detail.printProgress), nozzle: numeric(detail.rightTemp),
       nozzleTarget: numeric(detail.rightTargetTemp), bed: numeric(detail.platTemp),
-      bedTarget: numeric(detail.platTargetTemp)
+      bedTarget: numeric(detail.platTargetTemp),
+      layer: numeric(detail.printLayer), totalLayers: numeric(detail.targetPrintLayer),
+      elapsed: numeric(detail.printDuration), remaining: numeric(detail.estimatedTime),
+      speed: numeric(detail.currentPrintSpeed), fan: numeric(detail.coolingFanSpeed),
+      material: typeof detail.rightFilamentType === 'string' ? detail.rightFilamentType : '',
+      error: typeof detail.errorCode === 'string' ? detail.errorCode : '' 
     };
   }
 

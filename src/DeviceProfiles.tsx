@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { DeviceLink, displayCode } from "./deviceLink";
 import ToolheadPreview from "./ToolheadPreview";
+import type { Status } from "./PrinterControl";
 import "./device-profiles.css";
 
-export default function DeviceProfiles({ link }: { link: DeviceLink }) {
+export default function DeviceProfiles({ link, status }: { link: DeviceLink; status: Status | null }) {
   const [name, setName] = useState("");
   const [device, setDevice] = useState("");
   const [code, setCode] = useState("");
@@ -45,6 +46,17 @@ export default function DeviceProfiles({ link }: { link: DeviceLink }) {
       {error && <p role="alert">{error}</p>}
       <button className="secondary-btn" onClick={() => link.leave()}>Leave profile on this device</button>
     </section>}
-    <ToolheadPreview />
+    <section className="devices-card toolhead-preview">
+      <h2>Printer status</h2>
+      {status ? <><p>{status.name} · {status.state}</p><div className="monitor-grid">
+        <div>Nozzle <strong>{status.nozzle == null ? "—" : status.nozzle + " °C"}</strong></div>
+        <div>Bed <strong>{status.bed == null ? "—" : status.bed + " °C"}</strong></div>
+        <div>Print speed <strong>{status.speed == null ? "—" : status.speed + "%"}</strong></div>
+        <div>Part fan <strong>{status.fan == null ? "—" : status.fan + "%"}</strong></div>
+        <div>Layer <strong>{status.layer == null ? "—" : status.layer + (status.totalLayers == null ? "" : " / " + status.totalLayers)}</strong></div>
+        <div>Remaining <strong>{status.remaining == null ? "—" : Math.round(status.remaining / 60) + " min"}</strong></div>
+      </div></> : <p>Connect a printer to see its reported readings.</p>}
+    </section>
+    <ToolheadPreview status={status} />
   </main>;
 }

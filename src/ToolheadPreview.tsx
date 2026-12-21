@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Status } from "./PrinterControl";
 
 type Point = { x: number; y: number; z: number; elapsed: number };
 
@@ -39,12 +40,19 @@ function parseMoves(text: string): Point[] {
   return points;
 }
 
-export default function ToolheadPreview() {
+export default function ToolheadPreview({ status }: { status: Status | null }) {
   const [file, setFile] = useState("");
   const [moves, setMoves] = useState<Point[]>([]);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
+  const [follow, setFollow] = useState(true);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const matchesJob = Boolean(file && status?.job && file.toLowerCase() === status.job.split(/[\\/]/).pop()?.toLowerCase());
+  useEffect(() => {
+    if (follow && matchesJob && status?.progress != null && Number.isFinite(status.progress)) {
+      setProgress(Math.round(Math.max(0, Math.min(1, status.progress)) * 100));
+    }
+  }, [follow, matchesJob, status?.progress]);
   const point = useMemo(() => {
     if (!moves.length) return null;
     const time = moves[moves.length - 1].elapsed * progress / 100;
@@ -80,13 +88,14 @@ export default function ToolheadPreview() {
   }
   return <section className="devices-card toolhead-preview">
     <h2>Printhead preview</h2>
-    <p>Load the G-code for the print and move the slider to preview an estimated position. The printer does not report this position here.</p>
+    <p>Load the G-code for the print to preview an estimated position. When the filename matches the active print, the preview can follow reported progress.</p>
     <label>G-code file<input type="file" accept=".gcode,.gco,.gc,text/plain" onChange={event => void load(event.target.files?.[0])} /></label>
     {error && <p role="alert">{error}</p>}
     {moves.length > 0 && <>
       <p>{file}</p>
       <canvas ref={canvas} width={440} height={440} aria-label="Estimated printhead position on the build plate" />
-      <label>Estimated progress · {progress}%<input type="range" min="0" max="100" value={progress} onChange={event => setProgress(Number(event.target.value))} /></label>
+      {matchesJob && <label><input type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} /> Follow reported print progress</label>}
+      <label>Estimated progress · {progress}%<input type="range" min="0" max="100" value={progress} onChange={event => { setFollow(false); setProgress(Number(event.target.value)); }} /></label>
       {point && <p>Estimated X {point.x.toFixed(1)} · Y {point.y.toFixed(1)} · Z {point.z.toFixed(2)} mm</p>}
       <p>Timing excludes heating, pauses, acceleration and arc moves. Actual position can differ.</p>
     </>}

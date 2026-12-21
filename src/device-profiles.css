@@ -9,3 +9,6 @@
 
 .toolhead-preview { margin-top: 20px; }
 .toolhead-preview canvas { width: min(100%, 440px); height: auto; border-radius: 10px; }
+
+.monitor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.monitor-grid div { background: #f1f6f1; border-radius: 8px; padding: 10px; display: grid; gap: 5px; }

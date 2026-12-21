@@ -4,7 +4,7 @@ import {
   Maximize2, MousePointer2, Printer, RotateCcw, SlidersHorizontal, TriangleAlert, Upload,
   ZoomIn, ZoomOut, X, Plus, Trash2, Sparkles, Palette, Move3d, Library, ChevronRight, CircleHelp, Check
 } from "lucide-react";
-import PrinterControl, { pairedKey } from "./PrinterControl";
+import PrinterControl, { pairedKey, type Status } from "./PrinterControl";
 import DeviceProfiles from "./DeviceProfiles";
 import { DeviceLink } from "./deviceLink";
 import { CanvasPlateRenderer } from "./CanvasPlateRenderer";
@@ -183,6 +183,7 @@ export default function App() {
   const exportUrl = useRef("");
   const inspector = useRef<HTMLElement>(null);
   const [printerPaired, setPrinterPaired] = useState(false);
+  const [printerStatus, setPrinterStatus] = useState<Status | null>(null);
   const [sending, setSending] = useState(false);
   const [localPancake, setLocalPancake] = useState(false);
   deviceLink.sliceReady = planarEngineReady;
@@ -190,6 +191,7 @@ export default function App() {
   deviceLink.printerReady = printerPaired;
   const remoteHost = deviceLink.chosen("host");
   const remotePrinter = deviceLink.chosen("connector");
+  const remotePrinterMissing = !!deviceLink.group?.connector && deviceLink.group.connector !== deviceLink.account?.id && !remotePrinter;
   const pancakeReady = nonplanarEngineReady || localPancake;
   const useLocalEngine = localPancake && (nonplanarMode !== "off" && nonplanarMode !== "conical" || !planarEngineReady && nonplanarMode === "off");
   const nativeMode = (nonplanarMode === "slant" && !localPancake) || nonplanarMode === "conical";
@@ -885,7 +887,7 @@ export default function App() {
     viewRemoveToolpath(); redraw();
   }, [settingsKey]);
   async function sendToPrinter() {
-    if (!exportFile || (!pairedKey() && !remotePrinter) || sending) return;
+    if (!exportFile || remotePrinterMissing || (!pairedKey() && !remotePrinter) || sending) return;
     setSending(true);
     try {
       const blob = await (await fetch(exportFile.url)).blob();
@@ -927,8 +929,8 @@ export default function App() {
           <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Local engine ready" : "Engine status"}</div>
         </div>
       </header>
-      {page === "devices" && <DeviceProfiles link={deviceLink} />}
-      {page === "printer" && <PrinterControl link={deviceLink} remote={remotePrinter} onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />}
+      {page === "devices" && <DeviceProfiles link={deviceLink} status={printerStatus} />}
+      <div hidden={page !== "printer"}><PrinterControl link={deviceLink} remote={remotePrinter} remoteMissing={remotePrinterMissing} onStatus={setPrinterStatus} onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} /></div>
       <main className="workspace-page" hidden={page !== "workspace"}>
         <div className="workspace-heading">
           <div><h1>Slicing workspace</h1></div>
@@ -1353,7 +1355,7 @@ export default function App() {
             {busy && <progress value={sliceProgress} max="100" aria-label="Slice progress"/>}
             <button className="slice-btn" onClick={() => void slice()} disabled={!slicingEnabled}>{busy ? <LoaderCircle size={17} className="spin"/> : <Layers3 size={17}/>} {busy ? "Working…" : "Slice plate"}</button>
             {exportFile && <a className="download-btn" download={exportFile.name} href={exportFile.url}><Download size={16}/>Download G-code <small>{Math.ceil(exportFile.size/1024).toLocaleString()} KB</small></a>}
-            {exportFile && (printerPaired || remotePrinter) && !reviewRequired && collisionCheck !== "warn" && <button className="secondary-btn" disabled={sending || busy} onClick={() => void sendToPrinter()}><Upload size={16}/>{sending ? "Transferring…" : "Save file to printer"}</button>}
+            {exportFile && !remotePrinterMissing && (printerPaired || remotePrinter) && !reviewRequired && collisionCheck !== "warn" && <button className="secondary-btn" disabled={sending || busy} onClick={() => void sendToPrinter()}><Upload size={16}/>{sending ? "Transferring…" : "Save file to printer"}</button>}
             {nonplanarMode !== "off" && <button className="compare-btn" disabled={!slicingEnabled} onClick={comparePlanarAndSelected}>Compare with planar</button>}
             {(!modeReady || reviewRequired) && <p className="setting-note">{!modeReady ? engine : "Select review-only export under head clearance to slice this field."}</p>}
           </div>
