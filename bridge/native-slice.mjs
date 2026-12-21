@@ -39,7 +39,7 @@ function nativeOptions(s, snapshot) {
   const height = between(s.layerHeight, .08, .28);
   const brim = between(s.brimWidth, 0, 10);
   const support = oneOf(s.supportMode, ['off', 'buildplate', 'everywhere']);
-  return Object.entries({
+  const options = {
     layer_height: height, initial_layer_print_height: height,
     wall_loops: between(s.wallLoops, 1, 6), top_shell_layers: between(s.topLayers, 0, 10),
     bottom_shell_layers: between(s.bottomLayers, 0, 10), sparse_infill_density: between(s.infill, 0, 100) + '%',
@@ -60,7 +60,18 @@ function nativeOptions(s, snapshot) {
     nonplanar_wave: oneOf(s.nonplanarWave,['off','whole','top','infill']), nonplanar_wave_pattern: oneOf(s.wavePattern,['waves','ripple','crosshatch']),
     nonplanar_wave_amplitude: between(s.waveAmplitude,.1,2), nonplanar_wave_wavelength: between(s.waveWavelength,5,100),
     nonplanar_wave_direction: between(s.waveDirection,0,360), enable_arc_fitting: '0'
-  });
+  };
+  if (s.customTemperature) {
+    const nozzle = between(s.nozzleTemp, 150, 265);
+    const bed = between(s.bedTemp, 0, 100);
+    options.nozzle_temperature_initial_layer = nozzle;
+    options.nozzle_temperature = nozzle;
+    for (const plate of ['cool', 'eng', 'hot', 'textured', 'supertack']) {
+      options[plate + '_plate_temp'] = bed;
+      options[plate + '_plate_temp_initial_layer'] = bed;
+    }
+  }
+  return Object.entries(options);
 }
 
 export function checkMesh(mesh) {

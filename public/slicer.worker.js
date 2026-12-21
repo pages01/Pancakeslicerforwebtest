@@ -305,6 +305,18 @@ async function sliceModel(message) {
       brim_width: Number(settings.brimWidth ?? 0),
       filament_type: [material]
     };
+    if (settings.customTemperature) {
+      const nozzleTemp = Number(settings.nozzleTemp), bedTemp = Number(settings.bedTemp);
+      if (!Number.isInteger(nozzleTemp) || nozzleTemp < 150 || nozzleTemp > 265 || !Number.isInteger(bedTemp) || bedTemp < 0 || bedTemp > 100) {
+        throw new Error("Custom temperatures are outside the Adventurer 5M profile limits.");
+      }
+      config.nozzle_temperature_initial_layer = [String(nozzleTemp)];
+      config.nozzle_temperature = [String(nozzleTemp)];
+      for (const plate of ["cool", "eng", "hot", "textured", "supertack"]) {
+        config[plate + "_plate_temp"] = [String(bedTemp)];
+        config[plate + "_plate_temp_initial_layer"] = [String(bedTemp)];
+      }
+    }
     if (isNonplanar && !usesNativeSlant) {
       Object.assign(config, {
         bed_size_x: 220,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box, ChevronDown, Cpu, Download, FileCode2, FolderOpen, Grid2X2, Layers3, LoaderCircle,
   Maximize2, MousePointer2, Printer, RotateCcw, SlidersHorizontal, TriangleAlert, Upload,
-  ZoomIn, ZoomOut, X, Plus, Trash2, Sparkles, Palette, Move3d, Library, ChevronRight, CircleHelp, Check
+  ZoomIn, ZoomOut, X, Plus, Trash2, Sparkles, Palette, Move3d, Library, ChevronRight, CircleHelp, Check, Thermometer
 } from "lucide-react";
 import PrinterControl, { pairedKey, type Status } from "./PrinterControl";
 import DeviceProfiles from "./DeviceProfiles";
@@ -89,6 +89,9 @@ type SliceSettings = {
   colorChanges: Array<{ layer: number; color: string }>;
   supportPaint: Array<{ x: number; y: number; z: number; radius: number; role: "support-enforcer" | "support-blocker" }>;
   material: string;
+  customTemperature: boolean;
+  nozzleTemp: number;
+  bedTemp: number;
   nonplanarMode: string;
   nonplanarWave: string;
   waveAmplitude: number;
@@ -169,6 +172,9 @@ export default function App() {
   const [rotationZ, setRotationZ] = useState(0);
   const [autoOrient, setAutoOrient] = useState(false);
   const [material, setMaterial] = useState("PLA");
+  const [customTemperature, setCustomTemperature] = useState(false);
+  const [nozzleTemp, setNozzleTemp] = useState(220);
+  const [bedTemp, setBedTemp] = useState(60);
   const [quality, setQuality] = useState("Standard");
   const [nonplanarMode, setNonplanarMode] = useState("off");
   const [nonplanarWave, setNonplanarWave] = useState("off");
@@ -197,12 +203,12 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [localPancake, setLocalPancake] = useState(false);
   deviceLink.sliceReady = planarEngineReady;
-  deviceLink.nativeReady = localPancake;
+  deviceLink.nativeReady = localPancake || nonplanarEngineReady;
   deviceLink.printerReady = printerPaired;
   const remoteHost = deviceLink.chosen("host");
   const remotePrinter = deviceLink.chosen("connector");
   const remotePrinterMissing = !!deviceLink.group?.connector && deviceLink.group.connector !== deviceLink.account?.id && !remotePrinter;
-  const pancakeReady = nonplanarEngineReady || localPancake;
+  const pancakeReady = nonplanarEngineReady || localPancake || Boolean(remoteHost?.native);
   const useLocalEngine = localPancake && (nonplanarMode !== "off" && nonplanarMode !== "conical" || !planarEngineReady && nonplanarMode === "off");
   const nativeMode = (nonplanarMode === "slant" && !localPancake) || nonplanarMode === "conical";
   const needsPancake = nonplanarMode !== "off" && !nativeMode;
@@ -720,7 +726,7 @@ export default function App() {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
         layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, nozzleTemp, bedTemp, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         conicalAngle, slantAngle, slantDirection, collisionCheck
@@ -728,6 +734,7 @@ export default function App() {
       if (remoteHost) {
         setNotice("Slicing on " + remoteHost.label + "…");
         const result = await deviceLink.call(remoteHost, "slice", { settings, extension: file.name.split(".").pop()?.toLowerCase() || "stl", fileName: file.name }, buffer);
+        if (!result.bytes?.byteLength) throw new Error("The slicing device returned no G-code.");
         worker.dispatchEvent(new MessageEvent("message", { data: { type: "slice-result", ...result.args, gcode: result.bytes } }));
         return;
       }
@@ -768,6 +775,14 @@ export default function App() {
       setSliceProgress(0);
       setNotice("Comparing · " + next.label + "…");
       const buffer = await file.arrayBuffer();
+      const compareHost = deviceLink.chosen("host");
+      if (compareHost) {
+        const result = await deviceLink.call(compareHost, "slice", { settings: next.settings, extension: file.name.split(".").pop()?.toLowerCase() || "stl", fileName: next.fileName }, buffer);
+        if (!result.bytes?.byteLength) throw new Error("The slicing device returned no G-code.");
+        worker.dispatchEvent(new MessageEvent("message", { data: { type: "slice-result", ...result.args, gcode: result.bytes } }));
+        worker.dispatchEvent(new MessageEvent("message", { data: { type: "slice-idle" } }));
+        return;
+      }
       worker.postMessage({
         type: "slice",
         model: buffer,
@@ -803,7 +818,7 @@ export default function App() {
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
       layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, nozzleTemp, bedTemp, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       conicalAngle, slantAngle, slantDirection, collisionCheck
@@ -888,7 +903,7 @@ export default function App() {
     setNotice("Model removed.");
   };
 
-  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
+  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,customTemperature,nozzleTemp,bedTemp,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
   useEffect(() => {
     if (exportUrl.current) { URL.revokeObjectURL(exportUrl.current); exportUrl.current = ""; }
     for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
@@ -1162,7 +1177,7 @@ export default function App() {
           )}
           {nativeMode && <p className="setting-note">This field uses three-axis motion. Head clearance has not been calibrated on a physical 5M. Export is for toolpath review.</p>}
           <div className="paired-fields">          <label className="field-label">Material
-            <select value={material} onChange={(event) => setMaterial(event.target.value)}>
+            <select value={material} onChange={(event) => { const next = event.target.value; setMaterial(next); setNozzleTemp(next === "PETG" ? 255 : 220); setBedTemp(next === "PETG" ? 85 : 60); }}>
               <option>PLA</option><option>PETG</option>
             </select>
           </label>
@@ -1344,8 +1359,15 @@ export default function App() {
           <p className="transform-note">Copies are arranged in a centred grid and checked against the 220 × 220 mm build plate before slicing.</p>
 </>}
           {section === "filament" && <>
+          <div className="group-heading"><Thermometer size={17}/><h3>Print temperature</h3></div>
+          <label className="brick-toggle"><input type="checkbox" checked={customTemperature} onChange={event => setCustomTemperature(event.target.checked)} /><span>Set custom temperatures</span></label>
+          {customTemperature && <>
+            <div className="range-field"><div><span>Nozzle</span><b>{nozzleTemp} °C</b></div><input aria-label="Print nozzle temperature" type="range" min="150" max="265" step="1" value={nozzleTemp} onChange={event => setNozzleTemp(Number(event.target.value))} /></div>
+            <div className="range-field"><div><span>Bed</span><b>{bedTemp} °C</b></div><input aria-label="Print bed temperature" type="range" min="0" max="100" step="1" value={bedTemp} onChange={event => setBedTemp(Number(event.target.value))} /></div>
+          </>}
+
           <label className="field-label">Material
-            <select value={material} onChange={(event) => setMaterial(event.target.value)}>
+            <select value={material} onChange={(event) => { const next = event.target.value; setMaterial(next); setNozzleTemp(next === "PETG" ? 255 : 220); setBedTemp(next === "PETG" ? 85 : 60); }}>
               <option>PLA</option><option>PETG</option>
             </select>
           </label>
