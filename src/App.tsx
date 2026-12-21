@@ -1184,7 +1184,22 @@ export default function App() {
           </div>
           <label className="field-label">Infill pattern
             <select value={infillPattern} onChange={(event) => setInfillPattern(event.target.value)}>
-              <option value="gyroid">Gyroid</option><option value="grid">Grid</option><option value="honeycomb">Honeycomb</option><option value="rectilinear">Rectilinear</option>
+              <optgroup label="Lines and grids">
+                <option value="rectilinear">Rectilinear</option><option value="alignedrectilinear">Aligned rectilinear</option>
+                <option value="line">Line</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="tri-hexagon">Tri-hexagon</option>
+                <option value="zigzag">Zig zag</option><option value="crosszag">Cross zag</option><option value="lockedzag">Locked zag</option>
+              </optgroup>
+              <optgroup label="Three-dimensional">
+                <option value="gyroid">Gyroid</option><option value="cubic">Cubic</option><option value="adaptivecubic">Adaptive cubic</option>
+                <option value="quartercubic">Quarter cubic</option><option value="supportcubic">Support cubic</option>
+                <option value="honeycomb">Honeycomb</option><option value="3dhoneycomb">3D honeycomb</option>
+                <option value="lateral-honeycomb">Lateral honeycomb</option><option value="lateral-lattice">Lateral lattice</option>
+                <option value="crosshatch">Cross hatch</option><option value="tpmsd">TPMS-D</option><option value="tpmsfk">TPMS-FK</option>
+              </optgroup>
+              <optgroup label="Other patterns">
+                <option value="lightning">Lightning</option><option value="concentric">Concentric</option><option value="hilbertcurve">Hilbert curve</option>
+                <option value="archimedeanchords">Archimedean chords</option><option value="octagramspiral">Octagram spiral</option>
+              </optgroup>
             </select>
           </label>
           <label className="brick-toggle">

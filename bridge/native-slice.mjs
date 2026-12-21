@@ -43,7 +43,7 @@ function nativeOptions(s, snapshot) {
     layer_height: height, initial_layer_print_height: height,
     wall_loops: between(s.wallLoops, 1, 6), top_shell_layers: between(s.topLayers, 0, 10),
     bottom_shell_layers: between(s.bottomLayers, 0, 10), sparse_infill_density: between(s.infill, 0, 100) + '%',
-    sparse_infill_pattern: oneOf(s.infillPattern, ['gyroid', 'grid', 'honeycomb', 'rectilinear']),
+    sparse_infill_pattern: oneOf(s.infillPattern, ['rectilinear', 'alignedrectilinear', 'zigzag', 'crosszag', 'lockedzag', 'line', 'grid', 'triangles', 'tri-hexagon', 'cubic', 'adaptivecubic', 'quartercubic', 'supportcubic', 'lightning', 'honeycomb', '3dhoneycomb', 'lateral-honeycomb', 'lateral-lattice', 'crosshatch', 'tpmsd', 'tpmsfk', 'gyroid', 'concentric', 'hilbertcurve', 'archimedeanchords', 'octagramspiral']),
     enable_support: support === 'off' ? '0' : '1', support_on_build_plate_only: support === 'buildplate' ? '1' : '0',
     support_type: oneOf(s.supportStyle, ['normal(auto)', 'tree(auto)']),
     support_threshold_angle: between(s.supportThresholdAngle, 15, 60), support_base_pattern_spacing: between(s.supportSpacing, 1.5, 5),
