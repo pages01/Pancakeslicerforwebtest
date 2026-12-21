@@ -1,0 +1,78 @@
+/* PancakeSlicer workspace chrome, adapted from the upstream web interface. */
+:root.orca-parity {
+  --green: var(--accent);
+  --green-dark: var(--accent-strong);
+  --ink: var(--text, #F5F5F5);
+  --muted: var(--ink-3);
+  --line: var(--line-strong);
+  --card: var(--panel);
+  --accent-bg: var(--selection-fill);
+  background: var(--canvas);
+  color: var(--ink);
+}
+body { background: var(--canvas); color: var(--ink); }
+.app-shell { min-height: 100dvh; background: var(--canvas); color: var(--ink); }
+.pancake-header { position: relative; z-index: 30; flex: none; background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); }
+.pancake-menubar { height: 32px; background: var(--chrome); color: var(--on-chrome); border-bottom: 1px solid var(--line); }
+.pancake-menubar-inner { height: 100%; display: flex; align-items: center; gap: 18px; padding: 0 10px; }
+.pancake-brand { display: inline-flex; align-items: center; gap: 7px; flex: none; white-space: nowrap; font-size: 13px; font-weight: 650; letter-spacing: -.02em; }
+.pancake-brand-mark { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; background: var(--accent); color: var(--on-accent); }
+.pancake-brand-edition { margin-left: 2px; border: 1px solid var(--on-chrome-dim); border-radius: 3px; padding: 0 5px; color: var(--on-chrome-dim); font: 10px/16px var(--font-ui); letter-spacing: .03em; }
+.pancake-menu-strip { height: 100%; display: flex; align-items: stretch; gap: 2px; }
+.pancake-menu { position: relative; display: inline-flex; align-items: stretch; }
+.pancake-menu > summary { display: inline-flex; align-items: center; gap: 4px; list-style: none; padding: 0 9px; color: var(--on-chrome); font: var(--t-body); cursor: pointer; user-select: none; }
+.pancake-menu > summary::-webkit-details-marker { display: none; }
+.pancake-menu > summary:hover, .pancake-menu[open] > summary { background: var(--chrome-raised); }
+.pancake-menu-popover { position: absolute; top: calc(100% + 1px); left: 0; z-index: 80; min-width: 220px; padding: 5px; background: var(--panel); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px #0008; }
+.pancake-menu-popover button, .pancake-menu-popover a { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 0 9px; color: var(--ink); font: var(--t-body); text-align: left; text-decoration: none; white-space: nowrap; }
+.pancake-menu-popover button:hover:not(:disabled), .pancake-menu-popover a:hover:not([aria-disabled=true]) { background: var(--hover); }
+.pancake-menu-popover button:disabled, .pancake-menu-popover a[aria-disabled=true] { color: var(--ink-disabled); cursor: default; pointer-events: none; }
+.pancake-shortcut { margin-left: auto; color: var(--ink-3); font: var(--t-small); }
+.pancake-engine { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 7px; color: var(--on-chrome-dim); font: var(--t-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pancake-engine > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.pancake-engine-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--warn); }
+.pancake-engine.ready .pancake-engine-dot { background: var(--success); }
+.pancake-tabbar { height: 40px; display: flex; align-items: stretch; justify-content: space-between; gap: 12px; background: var(--panel); color: var(--ink); }
+.pancake-page-tabs { display: flex; align-items: stretch; min-width: 0; gap: 1px; padding-left: 4px; }
+.pancake-page-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 96px; height: 40px; padding: 0 15px; border-bottom: 2px solid transparent; border-radius: 0; color: var(--ink-2); font: var(--t-body); white-space: nowrap; }
+.pancake-page-tabs button:hover:not(:disabled) { background: var(--hover); }
+.pancake-page-tabs button.active { border-bottom-color: var(--accent); background: var(--sunken); color: var(--ink); }
+.pancake-page-tabs button:disabled { color: var(--ink-disabled); cursor: default; }
+.pancake-header-actions { display: flex; align-items: center; gap: 7px; padding: 0 10px; }
+.pancake-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); color: var(--ink); font: var(--t-body); text-decoration: none; white-space: nowrap; }
+.pancake-action:hover:not(:disabled) { background: var(--hover); }
+.pancake-action:disabled { color: var(--ink-disabled); cursor: default; }
+.pancake-slice { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 116px; min-height: 28px; padding: 0 15px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 600 13px/18px var(--font-ui); white-space: nowrap; }
+.pancake-slice:hover:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-strong); }
+.pancake-slice:disabled { border-color: var(--line); background: var(--sunken); color: var(--ink-disabled); cursor: default; }
+@media (min-width: 55.01rem) {
+  .workspace-page { height: calc(100dvh - 72px); min-height: 0; padding: 0; overflow: hidden; max-width: none; }
+  .workspace-page .workspace { height: 100%; }
+  .devices-page { min-height: calc(100dvh - 72px); }
+}
+@media (max-width: 55rem) {
+  .pancake-menubar { height: 36px; }
+  .pancake-menubar-inner { gap: 8px; padding-inline: 7px; }
+  .pancake-brand-name { font-size: 12px; }
+  .pancake-brand-edition { display: none; }
+  .pancake-menu > summary { padding-inline: 7px; }
+  .pancake-tabbar { height: 44px; gap: 4px; }
+  .pancake-page-tabs { overflow-x: auto; }
+  .pancake-page-tabs button { min-width: auto; padding-inline: 10px; height: 44px; }
+  .pancake-page-tabs button svg { display: none; }
+  .pancake-header-actions { gap: 4px; padding-inline: 5px; }
+  .pancake-action { min-width: 32px; min-height: 32px; padding-inline: 7px; }
+  .pancake-action span { display: none; }
+  .pancake-slice { min-width: 38px; min-height: 32px; padding-inline: 9px; font-size: 0; }
+  .pancake-slice svg { margin: 0; }
+  .pancake-engine { max-width: 38vw; font-size: 10px; }
+  .workspace-page { min-height: calc(100dvh - 80px); }
+  .devices-page { min-height: calc(100dvh - 80px); }
+}
+@media (max-width: 380px) {
+  .pancake-brand-name { display: none; }
+  .pancake-menu > summary { padding-inline: 5px; }
+  .pancake-engine { max-width: 31vw; }
+  .pancake-page-tabs button { padding-inline: 7px; }
+  .pancake-header-actions > .pancake-action:nth-child(2) { display: none; }
+}
