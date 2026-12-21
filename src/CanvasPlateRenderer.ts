@@ -23,7 +23,7 @@ export class CanvasPlateRenderer {
 
   render(scene: THREE.Scene, camera: THREE.Camera) {
     const ctx = this.ctx, w = this.domElement.width, h = this.domElement.height;
-    ctx.fillStyle = "#eff3ef";
+    ctx.fillStyle = "#252627";
     ctx.fillRect(0,0,w,h);
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
@@ -51,7 +51,7 @@ export class CanvasPlateRenderer {
       if (!mesh) {
         ctx.beginPath();
         ctx.lineWidth = (object instanceof THREE.GridHelper ? .65 : .95)*this.ratio;
-        ctx.strokeStyle = object instanceof THREE.GridHelper ? "#b8cabe" : material.color?.getStyle() || "#8aab98";
+        ctx.strokeStyle = object instanceof THREE.GridHelper ? "#686c69" : material.color?.getStyle() || "#8aab98";
         ctx.globalAlpha = material.opacity ?? 1;
         const step = 2 * Math.max(1,Math.ceil(count/150000));
         for (let i=0;i+1<count;i+=step) {
@@ -73,7 +73,7 @@ export class CanvasPlateRenderer {
       const light = new THREE.Vector3(-.55,.84,.3).normalize();
       const shading = new THREE.Matrix3().getNormalMatrix(object.matrixWorld);
       const normals = geometry.getAttribute("normal");
-      const n = new THREE.Vector3(), base: THREE.Color = material.color || new THREE.Color("#248a69");
+      const n = new THREE.Vector3(), base: THREE.Color = material.color || new THREE.Color("#dfad45");
       const shades = Array.from({length:32},(_,i) => base.clone().multiplyScalar(.42 + i/22).getStyle());
       ctx.lineWidth=.6*this.ratio;ctx.lineJoin="round";
       for(const i of faces) {

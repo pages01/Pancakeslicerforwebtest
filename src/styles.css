@@ -206,3 +206,63 @@ progress { width:100%; accent-color:var(--green); }
   .workspace { grid-template-columns: minmax(0, 1fr) minmax(21rem, 26rem); }
   .viewport { height: clamp(28rem, 64dvh, 52rem); }
 }
+
+/* Dark slicing workspace, with settings alongside the build plate. */
+.topbar { background: #1d1e1f; border-color: #47494a; color: #f2f2ef; }
+.topbar .brand-mark { background: #ffbd38; color: #242424; }
+.topbar .brand span, .topbar .engine-status { color: #bbbdb9; }
+.topbar .page-nav [aria-current=page], .topbar .page-nav button:hover { background: #ffbf3c; color: #222; }
+.workspace-page {
+  --green: #f6bd4d;
+  --green-dark: #ffd578;
+  --ink: #f1f1ef;
+  --muted: #b6b8b3;
+  --line: #515350;
+  --card: #323433;
+  --accent-bg: #464943;
+  background: #252627;
+  color: var(--ink);
+  min-height: calc(100dvh - 4.3rem);
+  max-width: none;
+}
+.workspace-page .stage-card, .workspace-page .models-card, .workspace-page .right-panel,
+.workspace-page .comparison-results { background: #303231; border-radius: .35rem; }
+.workspace-page .view-toolbar, .workspace-page .inspector-title,
+.workspace-page .card-title { background: #353736; }
+.workspace-page .viewport { background: #252627; }
+.workspace-page .viewport-meta { color: #bec2bc; }
+.workspace-page .viewport-hint { background: #303331dd; color: #d0d5cf; }
+.workspace-page .view-tools { background: #343635ee; }
+.workspace-page .view-tools button:hover { background: #515451; }
+.workspace-page .stage-footer, .workspace-page .slice-actions { background: #292b2a; }
+.workspace-page .view-tabs, .workspace-page .section-tabs { background: #242625; }
+.workspace-page .view-tabs button, .workspace-page .section-tabs button { color: #cccfc9; }
+.workspace-page .view-tabs [aria-pressed=true], .workspace-page .section-tabs [aria-pressed=true] { background: #ffbf3c; color: #20211f; }
+.workspace-page .profile-summary, .workspace-page .object-icon, .workspace-page .machine-icon { background: #3c403b; border-color: #555a54; color: #f4c158; }
+.workspace-page .object-count, .workspace-page .color-change-row { background: #454843; }
+.workspace-page .field-label select, .workspace-page .color-change-editor input,
+.workspace-page .exact-rotation-grid input, .workspace-page .sample-slope select { background-color: #252726; color: #f1f1ef; border-color: #666a65; }
+.workspace-page select { color-scheme: dark; }
+.workspace-page .primary-btn, .workspace-page .slice-btn { color: #1f211d; background: #ffbf3c; border-color: #ffbf3c; }
+.workspace-page .primary-btn:hover, .workspace-page .slice-btn:hover:enabled { background: #ffd273; }
+.workspace-page .slice-btn:disabled { background: #444743; color: #b3b7b0; }
+.workspace-page .secondary-btn, .workspace-page .model-edit, .workspace-page .compare-btn,
+.workspace-page .subtle-btn, .workspace-page .auto-orient-btn, .workspace-page .transform-reset-btn,
+.workspace-page .color-add-btn, .workspace-page .comparison-view-btn, .workspace-page .support-paint-actions button { background: #393c39; color: #f2f2ee; }
+.workspace-page .secondary-btn:hover, .workspace-page .model-edit:hover,
+.workspace-page .compare-btn:hover:enabled, .workspace-page .icon-btn:hover { background: #50544e; }
+.workspace-page .download-btn { background: #43483e; color: #ffcd68; }
+.workspace-page .experimental-note { background: #514532; color: #fff0d2; }
+.workspace-page .experimental-note svg { color: #ffc855; }
+.workspace-page .preview-overlay { background: #303331f2; }
+.workspace-page .sample-dialog { background: #303231; color: #f1f1ef; }
+.workspace-page .dialog-title { background: #353736; }
+.workspace-page .sample-slope select { color-scheme: dark; }
+@media (min-width: 44.01rem) {
+  .workspace-page .workspace { grid-template-columns: minmax(18rem, 25rem) minmax(0, 1fr); }
+  .workspace-page .right-panel { grid-column: 1; grid-row: 1; }
+  .workspace-page .stage-column { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 44rem) {
+  .workspace-page .workspace { grid-template-columns: minmax(0, 1fr); }
+}

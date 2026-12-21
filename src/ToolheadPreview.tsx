@@ -67,15 +67,15 @@ export default function ToolheadPreview({ status }: { status: Status | null }) {
     const context = canvas.current?.getContext("2d");
     if (!context) return;
     context.clearRect(0, 0, 440, 440);
-    context.fillStyle = "#e8f1e8"; context.fillRect(20, 20, 400, 400);
-    context.strokeStyle = "#c7d8c9";
+    context.fillStyle = "#252726"; context.fillRect(20, 20, 400, 400);
+    context.strokeStyle = "#555a55";
     for (let i = 0; i <= 10; i++) {
       context.beginPath(); context.moveTo(20 + i * 40, 20); context.lineTo(20 + i * 40, 420);
       context.moveTo(20, 20 + i * 40); context.lineTo(420, 20 + i * 40); context.stroke();
     }
     if (point) {
       const cx = 220 + point.x / 220 * 400, cy = 220 - point.y / 220 * 400;
-      context.fillStyle = "#268454"; context.beginPath(); context.arc(cx, cy, 9, 0, Math.PI * 2); context.fill();
+      context.fillStyle = "#ffbf3c"; context.beginPath(); context.arc(cx, cy, 9, 0, Math.PI * 2); context.fill();
     }
   }, [point]);
   async function load(file: File | undefined) {

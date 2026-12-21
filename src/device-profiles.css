@@ -17,3 +17,20 @@
 .devices-page .pc-heading { margin-bottom: 1rem; }
 .devices-page .pc-card + .pc-grid { margin-top: 1rem; }
 .devices-page > h2 { margin: 0 0 12px; font-size: 1.3rem; }
+.devices-page { max-width: 110rem; min-height: calc(100dvh - 4.3rem); background: #252627; color: #f1f1ef; }
+.devices-page .devices-card, .devices-page .pc-card { background: #303231; color: #f1f1ef; border-color: #515350; border-radius: .4rem; }
+.devices-page .pc-page { color: #f1f1ef; }
+.devices-page .pc-page p, .devices-page .pc-page li { color: #c4c7c2; }
+.devices-page .pc-status { border-color: #666a65; color: #e3e4df; }
+.devices-page .pc-online { color: #d5f9df; background: #31513e; }
+.devices-page .pc-card h2 svg, .devices-page a, .devices-page .text-button { color: #ffc453; }
+.devices-page input, .devices-page select, .devices-page .pc-page input { background: #252726; color: #f1f1ef; border-color: #666a65; }
+.devices-page select { color-scheme: dark; }
+.devices-page .profile-code, .devices-page .monitor-grid div { background: #3c403b; }
+.devices-page .pc-page button, .devices-page .primary-btn { background: #ffbf3c; color: #222; border-color: #ffbf3c; }
+.devices-page .secondary-btn, .devices-page .pc-page .pc-disconnect { background: #393c39; color: #f1f1ef; border-color: #666a65; }
+.devices-page .pc-page button:disabled, .devices-page button:disabled { background: #444743; color: #b3b7b0; border-color: #515350; }
+.devices-page .pc-page .pc-notice { background: #3c493c; color: #e5f7e4; }
+.devices-page .pc-page .pc-error { color: #ffb9a9; }
+.devices-page .pc-guide .bridge-download { background: #3c403b; color: #ffca61; }
+.devices-page .pc-temp small { color: #c4c7c2; }

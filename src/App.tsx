@@ -355,7 +355,7 @@ export default function App() {
   useEffect(() => {
     if (!mount.current) return;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#eff3ef");
+    scene.background = new THREE.Color("#252627");
     const camera = new THREE.PerspectiveCamera(
       42,
       mount.current.clientWidth / mount.current.clientHeight,
@@ -385,7 +385,7 @@ export default function App() {
     key.position.set(-70, 120, 80);
     key.castShadow = true;
     scene.add(key);
-    scene.add(new THREE.GridHelper(220, 44, "#a9b9af", "#cbd6cd"));
+    scene.add(new THREE.GridHelper(220, 44, "#868982", "#4e514f"));
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(220, 220),
       new THREE.ShadowMaterial({ opacity: 0.18 })
@@ -512,7 +512,7 @@ export default function App() {
       geometry.computeVertexNormals();
       const preview = new THREE.Mesh(
         geometry,
-        new THREE.MeshStandardMaterial({ color: "#219570", metalness: 0.14, roughness: 0.47 })
+        new THREE.MeshStandardMaterial({ color: "#dfad45", metalness: 0.14, roughness: 0.47 })
       );
       preview.rotation.x = -Math.PI / 2;
       preview.castShadow = true;
