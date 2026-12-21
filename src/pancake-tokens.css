@@ -1,0 +1,74 @@
+/* 
+ * PancakeSlicer web UI design tokens.
+ * Adapted from ZimengXiong/PancakeSlicer web/src/styles/tokens.css.
+ * Upstream project license: GNU Affero General Public License v3.0.
+ */
+:root.orca-parity {
+  color-scheme: dark;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-ui);
+  --t-label: 600 13px/18px var(--font-ui);
+  --t-small: 400 12px/16px var(--font-ui);
+  --t-body: 400 13px/18px var(--font-ui);
+  --t-num: 400 13px/18px var(--font-ui);
+  --t-title: 600 14px/20px var(--font-ui);
+  --t-readout: 600 14px/20px var(--font-ui);
+  --t-hero: 600 14px/20px var(--font-ui);
+  --t-stat: 600 22px/28px var(--font-ui);
+  --label-track: 0;
+  --chrome: #1E1E1E;
+  --chrome-raised: #2D2D2D;
+  --on-chrome: #F5F5F5;
+  --on-chrome-dim: #BEBEBE;
+  --panel: #363636;
+  --surface: #484848;
+  --overlay: #565656;
+  --group-fill: #2D2D2D;
+  --changed: #DA982F;
+  --sunken: #232323;
+  --canvas: #2A2A2A;
+  --line: #545454;
+  --line-strong: #6A6A6A;
+  --ink: #F5F5F5;
+  --ink-2: #E8E8E8;
+  --ink-3: #BEBEBE;
+  --ink-disabled: #929292;
+  --danger: #FF7869;
+  --danger-tint: #4A2B28;
+  --warn: #F5A524;
+  --status-warn: #DA982F;
+  --scrim: #0008;
+  --accent: #FFC43D;
+  --accent-strong: #DA982F;
+  --on-accent: #181818;
+  --accent-text: #FFC43D;
+  --selection-fill: #5A5A5A;
+  --selected-foreground: #F5F5F5;
+  --disabled-foreground: #929292;
+  --accent-ink: var(--on-accent);
+  --focus: #BEBEBE;
+  --swatch-ring: rgb(255 255 255 / 0.24);
+  --s-1: 2px; --s-2: 4px; --s-3: 8px; --s-4: 12px; --s-5: 16px; --s-6: 24px; --s-7: 32px;
+  --section-header: #3C3C3C; --h-tool: 36px;
+  --section-inset: 12px; --section-gap: 8px; --section-heading-gap: 4px;
+  --h-compact: 28px; --h-control: 32px; --h-field: 32px; --h-row: 30px; --h-line: 30px; --h-bar: 40px;
+  --r-1: 3px; --r-2: 4px; --r-3: 4px;
+  --control-height: 32px; --control-radius: 3px; --section-radius: 4px; --row-h: 30px;
+  --control-bg: #484848; --selector-bg: #484848; --segment-active: #FFC43D;
+  --raised: #484848; --hover: #3F3F3F; --label: #E8E8E8; --border-control: #8C8C8C; --frame: #545454; --rule: #545454; --muted: #BEBEBE;
+  --shadow-pop: 0 6px 18px #0006;
+  --icon-filter: grayscale(1) brightness(1.15);
+  --space-section: var(--s-5); --space-head: var(--s-3); --space-row: var(--s-3); --space-group: var(--s-6); --control-pad-x: var(--s-4);
+  --slant-angle: 13.5deg; --slant-radius: 3px; --slant-border: var(--line-strong);
+  --slant-fill: var(--control-bg); --slant-fill-hover: var(--hover); --slant-fill-pressed: var(--sunken); --accent-pressed: #C58022;
+  --info: #A1D2FF; --success: #3DDC84;
+  --bed-plate: #3A3A3A; --bed-texture: #363636; --bed-grid: #7A7A7A; --bed-outline: #D6D6D6;
+  --slant-fill-selected: var(--segment-active); --slant-fill-primary: var(--accent); --slant-fill-primary-hover: var(--accent-strong);
+  --slant-fill-tab: var(--sunken);
+  --dur-1: 80ms; --dur-2: 140ms; --dur-3: 180ms; --ease: ease;
+}
+:root.orca-parity[data-canvas='dark'] { --canvas: #2A2A2A; }
+@media (prefers-reduced-motion: reduce) {
+  :root.orca-parity { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
+}
+:root.orca-parity { --bp-medium: 900px; --bp-wide: 1200px; --bp-narrow: 600px; }
