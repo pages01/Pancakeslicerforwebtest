@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DeviceLink, displayCode } from "./deviceLink";
 import ToolheadPreview from "./ToolheadPreview";
 import type { Status } from "./PrinterControl";
 import "./device-profiles.css";
 
-export default function DeviceProfiles({ link, status }: { link: DeviceLink; status: Status | null }) {
+export default function DeviceProfiles({ link, status, children }: { link: DeviceLink; status: Status | null; children: ReactNode }) {
   const [name, setName] = useState("");
   const [device, setDevice] = useState("");
   const [code, setCode] = useState("");
@@ -19,7 +19,8 @@ export default function DeviceProfiles({ link, status }: { link: DeviceLink; sta
   }
   const account = link.account;
   return <main className="devices-page">
-    <h1>Your devices</h1>
+    {children}
+    <h2>Your devices</h2>
     {!account ? <section className="devices-card">
       <h2>{joining ? "Join a profile" : "Create a profile"}</h2>
       {!joining && <label>Your name<input value={name} maxLength={48} onChange={e => setName(e.target.value)} /></label>}

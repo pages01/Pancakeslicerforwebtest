@@ -73,6 +73,9 @@ export default function PrinterControl({ link, remote, remoteMissing, onStatus, 
   const [key, setKey] = useState(activeKey);
   const [entry, setEntry] = useState("");
   const [bridgeUrl, setBridgeUrl] = useState("");
+  const [address, setAddress] = useState("");
+  const [addressEdited, setAddressEdited] = useState(false);
+  useEffect(() => { if (!addressEdited && link.group?.printerIp) setAddress(link.group.printerIp); }, [link.group?.printerIp, addressEdited]);
   const [paired, setPaired] = useState(false);
   const [printerConfigured, setPrinterConfigured] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
@@ -131,6 +134,7 @@ export default function PrinterControl({ link, remote, remoteMissing, onStatus, 
     setBusy(true); setFault("");
     try {
       const state = await api<Status>("connect", key, Object.fromEntries(fields));
+      if (link.account && link.connected) await link.savePrinterIp(address).catch(() => setNotice("Connected, but the IP could not be saved to your profile."));
       form.reset(); setStatus(state); setPrinterConfigured(true); onPrinter(true); setRevision(n => n + 1);
     } catch (error) { setFault(error instanceof Error ? error.message : "Could not connect to the printer."); }
     finally { setBusy(false); }
@@ -160,6 +164,13 @@ export default function PrinterControl({ link, remote, remoteMissing, onStatus, 
         <span className={'pc-status' + (status ? " pc-online" : "")}><Wifi size={15} />{status ? "Connected" : "Disconnected"}</span>
       </header>
       {remoteMissing && <p className="pc-error">The selected printer device is offline. Reconnect it or change the printer connection in Devices.</p>}
+      {link.account && !status && <section className="pc-card">
+        <h2>Saved printer address</h2>
+        <form className="pc-pair" onSubmit={event => { event.preventDefault(); setFault(""); void link.savePrinterIp(address.trim()).then(() => { setAddressEdited(false); setNotice("Printer address saved to your profile."); }).catch(err => setFault(err instanceof Error ? err.message : "Could not save the address.")); }}>
+          <label>Printer IP address<input required inputMode="decimal" placeholder="192.168.1.50" value={address} onChange={event => { setAddress(event.target.value); setAddressEdited(true); }} /></label>
+          <button disabled={!link.connected}>Save address</button>
+        </form>
+      </section>}
       {!status && !remoteMissing && <div className="pc-grid">
         <section className="pc-card">
           <h2><Printer size={20} /> {paired ? "Printer connection" : local ? "Pair this browser" : "Connect your printer"}</h2>
@@ -182,7 +193,7 @@ export default function PrinterControl({ link, remote, remoteMissing, onStatus, 
           </form>}
           {local && key && !paired && !fault && <p role="status">Reading printer status…</p>}
           {local && paired && <form className="pc-pair" onSubmit={connectPrinter}>
-            <label>Printer IP address<input required name="address" inputMode="decimal" placeholder="192.168.1.50" autoComplete="off" /></label>
+            <label>Printer IP address<input required name="address" inputMode="decimal" placeholder="192.168.1.50" autoComplete="off" value={address} onChange={e => { setAddress(e.target.value); setAddressEdited(true); }} /></label>
             <label>Printer serial number<input required name="serial" autoCapitalize="none" autoComplete="off" /></label>
             <label>LAN access code<input required name="code" type="password" autoCapitalize="none" autoComplete="off" /></label>
             <button disabled={busy}>Connect Adventurer 5M</button>

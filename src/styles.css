@@ -199,3 +199,10 @@ progress { width:100%; accent-color:var(--green); }
   .workspace { grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap:max(1rem,calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 1rem)); }
 }
 @media (prefers-reduced-motion:reduce) { .spin {animation:none;} }
+@media (min-width: 64rem) {
+  .workspace-page { max-width: 110rem; padding-top: 1.5rem; }
+  .workspace-heading { margin-bottom: 1rem; }
+  .workspace-heading h1 { font-size: 1.8rem; }
+  .workspace { grid-template-columns: minmax(0, 1fr) minmax(21rem, 26rem); }
+  .viewport { height: clamp(28rem, 64dvh, 52rem); }
+}

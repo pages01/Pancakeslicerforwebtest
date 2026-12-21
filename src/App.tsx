@@ -174,7 +174,7 @@ export default function App() {
   const [slantDirection, setSlantDirection] = useState(-1);
   const [collisionCheck, setCollisionCheck] = useState("block");
   const [conicalAngle, setConicalAngle] = useState(3);
-  const [page, setPage] = useState<"workspace" | "printer" | "devices">(location.hash === "#printer" ? "printer" : "workspace");
+  const [page, setPage] = useState<"workspace" | "devices">(location.hash === "#printer" ? "devices" : "workspace");
   const [section, setSection] = useState<"process" | "model" | "filament">("process");
   const samplesDialog = useRef<HTMLDialogElement>(null);
   const [sourceRevision, setSourceRevision] = useState(0);
@@ -923,14 +923,16 @@ export default function App() {
           <div className="brand"><div className="brand-mark"><Layers3 strokeWidth={2.1} size={25} /></div><div>Adventurer <strong>5M</strong> <span>Suite</span></div></div>
           <nav className="page-nav" aria-label="Main navigation">
             <button aria-current={page === "workspace" ? "page" : undefined} onClick={() => setPage("workspace")}><Grid2X2 size={15} />Workspace</button>
-            <button aria-current={page === "devices" ? "page" : undefined} onClick={() => setPage("devices")}><Cpu size={16} />Devices</button>
-            <button aria-current={page === "printer" ? "page" : undefined} onClick={() => setPage("printer")}><Printer size={16} />Printer</button>
+            <button aria-current={page === "devices" ? "page" : undefined} onClick={() => setPage("devices")}><Printer size={16} />Devices & printer</button>
           </nav>
           <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Local engine ready" : "Engine status"}</div>
         </div>
       </header>
-      {page === "devices" && <DeviceProfiles link={deviceLink} status={printerStatus} />}
-      <div hidden={page !== "printer"}><PrinterControl link={deviceLink} remote={remotePrinter} remoteMissing={remotePrinterMissing} onStatus={setPrinterStatus} onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} /></div>
+      <div hidden={page !== "devices"}>
+        <DeviceProfiles link={deviceLink} status={printerStatus}>
+          <PrinterControl link={deviceLink} remote={remotePrinter} remoteMissing={remotePrinterMissing} onStatus={setPrinterStatus} onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />
+        </DeviceProfiles>
+      </div>
       <main className="workspace-page" hidden={page !== "workspace"}>
         <div className="workspace-heading">
           <div><h1>Slicing workspace</h1></div>
@@ -1080,7 +1082,7 @@ export default function App() {
               <option value="conformal_layers" disabled={!pancakeReady}>Conformal layers · experimental</option>
             </select>
           </label>
-          {!pancakeReady && <p className="setting-note">Slant runs in your browser. <button className="text-button" onClick={() => setPage("printer")}>Pair a local PancakeSlicer engine</button> for curved tops and smooth morph.</p>}
+          {!pancakeReady && <p className="setting-note">Slant runs in your browser. <button className="text-button" onClick={() => setPage("devices")}>Pair a local PancakeSlicer engine</button> for curved tops and smooth morph.</p>}
           {nonplanarMode !== "off" && (
             <>
               {nonplanarMode === "conical" && <label className="range-field"><div><span>Cone angle</span><b>{conicalAngle}°</b></div><input type="range" min="1" max="5" step="1" value={conicalAngle} onChange={event => setConicalAngle(Number(event.target.value))}/></label>}

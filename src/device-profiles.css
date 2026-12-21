@@ -12,3 +12,8 @@
 
 .monitor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
 .monitor-grid div { background: #f1f6f1; border-radius: 8px; padding: 10px; display: grid; gap: 5px; }
+.devices-page .pc-page { background: transparent; overflow: visible; }
+.devices-page .pc-inner { max-width: none; padding: 0 0 24px; }
+.devices-page .pc-heading { margin-bottom: 1rem; }
+.devices-page .pc-card + .pc-grid { margin-top: 1rem; }
+.devices-page > h2 { margin: 0 0 12px; font-size: 1.3rem; }

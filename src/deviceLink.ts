@@ -1,6 +1,6 @@
 export type Device = { id:string; label:string; online:boolean; slicer:number; native:number; printer:number };
 export type Account = { name:string; code:string; id:string; label:string; pending?:boolean };
-export type Group = { name:string; host:string|null; connector:string|null; devices:Device[] };
+export type Group = { name:string; host:string|null; connector:string|null; printerIp:string|null; devices:Device[] };
 export type Packet = { args:Record<string,unknown>; bytes?:ArrayBuffer };
 type Op = "slice"|"status"|"command"|"upload";
 type Handler = (op:Op, input:Packet, signal:AbortSignal)=>Promise<Packet>;
@@ -83,7 +83,7 @@ export class DeviceLink {
         }
         const r=await this.api("poll",{label:a.label,cursor:this.cursor,slicer:this.sliceReady,printer:this.printerReady,native:this.nativeReady});
         if(generation!==this.generation)return;
-        this.group={name:r.name,host:r.host,connector:r.connector,devices:r.devices};
+        this.group={name:r.name,host:r.host,connector:r.connector,printerIp:r.printerIp ?? null,devices:r.devices};
         this.connected=true;this.status="";
         for(const msg of r.signals || []) {
           this.cursor=Math.max(this.cursor,msg.id);
@@ -107,6 +107,11 @@ export class DeviceLink {
   async role(role:"host"|"connector",target:string|null){
     await this.api("role",{role,target});
     if(this.group)this.group={...this.group,[role]:target};this.change();
+  }
+  async savePrinterIp(address:string|null) {
+    const result = await this.api("printer-ip", { address });
+    if (this.group) this.group = { ...this.group, printerIp: result.printerIp };
+    this.change();
   }
   rename(label:string){if(this.account && label.trim())this.save({...this.account,label:label.trim().slice(0,48)});}
   chosen(role:"host"|"connector"):Device|undefined {

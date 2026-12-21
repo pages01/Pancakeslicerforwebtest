@@ -10,18 +10,20 @@ function numeric(value) {
 
 export function printerClient({ address, serial, code }, transport = fetch) {
   async function request(path, payload) {
-    let result;
+    let res;
     try {
-      const res = await transport(`http://${address}:8898/${path}`, {
+      res = await transport(`http://${address}:8898/${path}`, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4500),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ serialNumber: serial, checkCode: code, payload })
       });
-      if (!res.ok) throw new Error();
-      result = await res.json();
     } catch {
-      throw new RequestError(502, 'Printer response unavailable. Check the printer address, Wi-Fi and LAN mode.');
+      throw new RequestError(502, 'Printer not found or unreachable. Check the IP address, Wi-Fi and LAN mode.');
     }
+    if (!res.ok) throw new RequestError(502, 'The printer responded with an HTTP error. Check its LAN mode and firmware.');
+    let result;
+    try { result = await res.json(); }
+    catch { throw new RequestError(502, 'The device at this IP did not return a valid printer response.'); }
     if (result?.code !== 0) {
       throw new RequestError(502, 'Printer rejected the request. Check LAN mode, serial number and access code.');
     }

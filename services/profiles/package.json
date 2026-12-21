@@ -1,0 +1,1 @@
+{"name":"ad5m-profile-service","private":true,"type":"module","scripts":{"db:generate":"drizzle-kit generate"},"devDependencies":{"drizzle-kit":"0.31.4","drizzle-orm":"0.44.5"}}
