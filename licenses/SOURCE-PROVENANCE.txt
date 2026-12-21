@@ -27,3 +27,7 @@ browser build; the stub reports them as unsupported. CAD/SLVS is disabled.
 The upstream Flashforge Adventurer 5M non-planar head envelope is marked
 uncalibrated by its authors and must not be treated as a verified collision
 model. Review generated G-code and supervise any physical print.
+
+Web interface integration (2026-12-21):
+- The PancakeSlicer browser workspace chrome, token palette, and navigation patterns are adapted from the upstream web frontend in https://github.com/ZimengXiong/PancakeSlicer (AGPL-3.0).
+- The Adventurer 5M browser slicer engine, worker protocol, printer bridge, device profiles, and cross-device connection implementation remain part of this project.
