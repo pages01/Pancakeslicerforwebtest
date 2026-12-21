@@ -1283,16 +1283,6 @@ export default function App() {
           <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
             <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
           </div>
-          <details className="control-group"><summary><Layers3 size={16}/>Walls &amp; infill<ChevronDown size={15}/></summary><div>
-          <div className="range-field"><div><span>Wall loops</span><b>{wallLoops}</b></div>
-            <input type="range" min="1" max="6" step="1" value={wallLoops} onChange={(event) => setWallLoops(Number(event.target.value))} />
-          </div>
-          <div className="range-field"><div><span>Top solid layers</span><b>{topLayers}</b></div>
-            <input type="range" min="0" max="10" step="1" value={topLayers} onChange={(event) => setTopLayers(Number(event.target.value))} />
-          </div>
-          <div className="range-field"><div><span>Bottom solid layers</span><b>{bottomLayers}</b></div>
-            <input type="range" min="0" max="10" step="1" value={bottomLayers} onChange={(event) => setBottomLayers(Number(event.target.value))} />
-          </div>
           <label className="field-label">Infill pattern
             <select value={infillPattern} onChange={(event) => setInfillPattern(event.target.value)}>
               <optgroup label="Lines and grids">
@@ -1313,6 +1303,16 @@ export default function App() {
               </optgroup>
             </select>
           </label>
+          <details className="control-group"><summary><Layers3 size={16}/>Walls &amp; infill<ChevronDown size={15}/></summary><div>
+          <div className="range-field"><div><span>Wall loops</span><b>{wallLoops}</b></div>
+            <input type="range" min="1" max="6" step="1" value={wallLoops} onChange={(event) => setWallLoops(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Top solid layers</span><b>{topLayers}</b></div>
+            <input type="range" min="0" max="10" step="1" value={topLayers} onChange={(event) => setTopLayers(Number(event.target.value))} />
+          </div>
+          <div className="range-field"><div><span>Bottom solid layers</span><b>{bottomLayers}</b></div>
+            <input type="range" min="0" max="10" step="1" value={bottomLayers} onChange={(event) => setBottomLayers(Number(event.target.value))} />
+          </div>
           <div className="range-field"><div><span>Infill direction</span><b>{infillDirection}°</b></div>
             <input aria-label="Infill direction" type="range" min="0" max="180" step="1" value={infillDirection} onChange={(event) => setInfillDirection(Number(event.target.value))} />
           </div>
