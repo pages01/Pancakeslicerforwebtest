@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Cable, Layers, Printer, Thermometer, Wifi } from "lucide-react";
 
 import "./printer-control.css";
+import type { Device, DeviceLink } from "./deviceLink";
 
 interface Status {
   name: string;
@@ -64,7 +65,7 @@ function ConnectionGuide({ local }: { local: boolean }) {
   </section>;
 }
 
-export default function PrinterControl({ onNative, onPrinter, onWorkspace }: { onNative: (ready: boolean) => void; onPrinter: (ready: boolean) => void; onWorkspace: () => void }) {
+export default function PrinterControl({ link, remote, onNative, onPrinter, onWorkspace }: { link: DeviceLink; remote?: Device; onNative: (ready: boolean) => void; onPrinter: (ready: boolean) => void; onWorkspace: () => void }) {
   const [nativeReady, setNativeReady] = useState(false);
   const local = isBridge();
   const [key, setKey] = useState(activeKey);
@@ -79,26 +80,26 @@ export default function PrinterControl({ onNative, onPrinter, onWorkspace }: { o
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    if (!local || !key) return;
+    if ((!local || !key) && !remote) return;
     const controller = new AbortController();
     let timer: number;
     let verified = false;
     async function refresh() {
       try {
-        if (!verified) {
+        if (!verified && !remote) {
           const session = await api<{ printerConfigured: boolean; nativeReady: boolean }>("session", key, {}, controller.signal);
           if (controller.signal.aborted) return;
           setNativeReady(session.nativeReady); onNative(session.nativeReady); setPaired(true); setPrinterConfigured(session.printerConfigured);
           if (!session.printerConfigured) { setFault(""); return; }
           verified = true;
         }
-        const state = await api<Status>("status", key, {}, controller.signal);
+        const state = remote ? (await link.call(remote, "status", {})).args as unknown as Status : await api<Status>("status", key, {}, controller.signal);
         if (controller.signal.aborted) return;
-        setStatus(state); onPrinter(true);
+        setStatus(state); if (!remote) onPrinter(true);
         setFault("");
       } catch (err) {
         if (controller.signal.aborted) return;
-        setStatus(null); onPrinter(false);
+        setStatus(null); if (!remote) onPrinter(false);
         setFault(err instanceof ApiError ? err.message : "Lost contact with the bridge. Reconnecting…");
         if (err instanceof ApiError && err.code === 401) {
           activeKey = ""; onNative(false);
@@ -110,7 +111,7 @@ export default function PrinterControl({ onNative, onPrinter, onWorkspace }: { o
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [local, key, revision]);
+  }, [local, key, revision, remote?.id, link]);
 
   function pair(e: FormEvent) {
     e.preventDefault();
@@ -133,10 +134,11 @@ export default function PrinterControl({ onNative, onPrinter, onWorkspace }: { o
   }
 
   async function command(action: string, target?: number) {
-    if (!status || busy || !key) return;
+    if (!status || busy || (!key && !remote)) return;
     setBusy(true); setNotice("");
     try {
-      await api("command", key, { action, target });
+      if (remote) await link.call(remote, "command", { action, target });
+      else await api("command", key, { action, target });
       const message = action === "pause" ? "Pause requested. Wait for the printer to report a paused job before changing filament."
         : action === "resume" ? "Resume requested. Watch the reported job state."
         : "Temperature change requested. Check the reported target.";
@@ -151,7 +153,7 @@ export default function PrinterControl({ onNative, onPrinter, onWorkspace }: { o
   const progress = status?.progress == null ? null : Math.max(0, Math.min(100, Math.round(status.progress * 100)));
   return <div className="pc-page">
     <div className="pc-inner">
-      <header className="pc-heading"><div><h1>Printer control</h1><p>Flashforge Adventurer 5M · Single extruder</p></div>
+      <header className="pc-heading"><div><h1>Printer control</h1><p>Flashforge Adventurer 5M · {remote ? "via " + remote.label : "Single extruder"}</p></div>
         <span className={'pc-status' + (status ? " pc-online" : "")}><Wifi size={15} />{status ? "Connected" : "Disconnected"}</span>
       </header>
       {!status && <div className="pc-grid">

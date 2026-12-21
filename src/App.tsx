@@ -189,6 +189,7 @@ export default function App() {
   deviceLink.nativeReady = localPancake;
   deviceLink.printerReady = printerPaired;
   const remoteHost = deviceLink.chosen("host");
+  const remotePrinter = deviceLink.chosen("connector");
   const pancakeReady = nonplanarEngineReady || localPancake;
   const useLocalEngine = localPancake && (nonplanarMode !== "off" && nonplanarMode !== "conical" || !planarEngineReady && nonplanarMode === "off");
   const nativeMode = (nonplanarMode === "slant" && !localPancake) || nonplanarMode === "conical";
@@ -654,7 +655,27 @@ export default function App() {
 
 
   deviceLink.handler = async (op, packet, signal) => {
-    if (op !== "slice" || !packet.bytes) throw new Error("This device cannot perform that action.");
+    if (op !== "slice") {
+      const key = pairedKey();
+      if (!key) throw new Error("The printer connection is unavailable.");
+      const path = op === "upload" ? "upload" : op;
+      const headers: Record<string, string> = { Authorization: "Bearer " + key };
+      let body: BodyInit;
+      if (op === "upload") {
+        if (!packet.bytes) throw new Error("No G-code was provided.");
+        headers["Content-Type"] = "application/octet-stream";
+        headers["X-Model-Name"] = String(packet.args.fileName || "print.gcode").replace(/[^a-zA-Z0-9_.-]/g, "_");
+        body = packet.bytes;
+      } else {
+        headers["Content-Type"] = "application/json";
+        body = JSON.stringify(op === "command" ? packet.args : {});
+      }
+      const response = await fetch("/api/5m/" + path, { method: "POST", headers, body, signal, redirect: "error" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Printer operation failed.");
+      return { args: data };
+    }
+    if (!packet.bytes) throw new Error("No model was provided.");
     const remoteWorker = new Worker(import.meta.env.BASE_URL + "slicer.worker.js");
     try {
       return await new Promise((resolve, reject) => {
@@ -864,10 +885,15 @@ export default function App() {
     viewRemoveToolpath(); redraw();
   }, [settingsKey]);
   async function sendToPrinter() {
-    if (!exportFile || !pairedKey() || sending) return;
+    if (!exportFile || (!pairedKey() && !remotePrinter) || sending) return;
     setSending(true);
     try {
       const blob = await (await fetch(exportFile.url)).blob();
+      if (remotePrinter) {
+        const result = await deviceLink.call(remotePrinter, "upload", { fileName: exportFile.name }, await blob.arrayBuffer());
+        setNotice("Saved " + String(result.args.name || exportFile.name) + " on the printer. Select it on the touchscreen to print.");
+        return;
+      }
       const response = await fetch("/api/5m/upload", { method: "POST", redirect: "error",
         headers: { Authorization: "Bearer " + pairedKey(), "Content-Type": "application/octet-stream",
           "X-Model-Name": exportFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_") }, body: blob });
@@ -902,7 +928,7 @@ export default function App() {
         </div>
       </header>
       {page === "devices" && <DeviceProfiles link={deviceLink} />}
-      {page === "printer" && <PrinterControl onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />}
+      {page === "printer" && <PrinterControl link={deviceLink} remote={remotePrinter} onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />}
       <main className="workspace-page" hidden={page !== "workspace"}>
         <div className="workspace-heading">
           <div><h1>Slicing workspace</h1></div>
@@ -1327,7 +1353,7 @@ export default function App() {
             {busy && <progress value={sliceProgress} max="100" aria-label="Slice progress"/>}
             <button className="slice-btn" onClick={() => void slice()} disabled={!slicingEnabled}>{busy ? <LoaderCircle size={17} className="spin"/> : <Layers3 size={17}/>} {busy ? "Working…" : "Slice plate"}</button>
             {exportFile && <a className="download-btn" download={exportFile.name} href={exportFile.url}><Download size={16}/>Download G-code <small>{Math.ceil(exportFile.size/1024).toLocaleString()} KB</small></a>}
-            {exportFile && printerPaired && !reviewRequired && collisionCheck !== "warn" && <button className="secondary-btn" disabled={sending || busy} onClick={() => void sendToPrinter()}><Upload size={16}/>{sending ? "Transferring…" : "Save file to printer"}</button>}
+            {exportFile && (printerPaired || remotePrinter) && !reviewRequired && collisionCheck !== "warn" && <button className="secondary-btn" disabled={sending || busy} onClick={() => void sendToPrinter()}><Upload size={16}/>{sending ? "Transferring…" : "Save file to printer"}</button>}
             {nonplanarMode !== "off" && <button className="compare-btn" disabled={!slicingEnabled} onClick={comparePlanarAndSelected}>Compare with planar</button>}
             {(!modeReady || reviewRequired) && <p className="setting-note">{!modeReady ? engine : "Select review-only export under head clearance to slice this field."}</p>}
           </div>

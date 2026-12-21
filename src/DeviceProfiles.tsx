@@ -35,7 +35,7 @@ export default function DeviceProfiles({ link }: { link: DeviceLink }) {
       <p>{link.connected ? "Connected" : link.status || "Connecting…"}</p>
       <h3>Devices</h3>
       <ul>{link.group?.devices.map(d => <li key={d.id}>{d.label}{d.id === account.id ? " (this device)" : ""} · {d.online ? "Online" : "Offline"}</li>)}</ul>
-      {([ ["host", "Slice on"] ] as const).map(([role, title]) => <label key={role}>{title}
+      {([ ["host", "Slice on"], ["connector", "Printer connection"] ] as const).map(([role, title]) => <label key={role}>{title}
         <select value={link.group?.[role] || ""} disabled={!link.connected} onChange={e => void link.role(role, e.target.value || null).catch(err => setError(String(err)))}>
           <option value="">This device</option>
           {link.group?.devices.map(d => <option key={d.id} value={d.id}>{d.label}{d.online ? "" : " (offline)"}</option>)}
