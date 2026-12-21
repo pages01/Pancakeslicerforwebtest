@@ -71,6 +71,15 @@ function nativeOptions(s, snapshot) {
       options[plate + '_plate_temp_initial_layer'] = bed;
     }
   }
+  if (s.customCooling) {
+    const fan = between(s.fanSpeed, 0, 100);
+    options.fan_min_speed = fan;
+    options.fan_max_speed = fan;
+  }
+  if (s.customRetraction) {
+    options.retraction_length = between(s.retractLength, 0, 3);
+    options.retraction_speed = between(s.retractSpeed, 10, 100);
+  }
   return Object.entries(options);
 }
 

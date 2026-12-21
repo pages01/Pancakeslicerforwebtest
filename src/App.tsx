@@ -90,6 +90,11 @@ type SliceSettings = {
   supportPaint: Array<{ x: number; y: number; z: number; radius: number; role: "support-enforcer" | "support-blocker" }>;
   material: string;
   customTemperature: boolean;
+  customCooling: boolean;
+  fanSpeed: number;
+  customRetraction: boolean;
+  retractLength: number;
+  retractSpeed: number;
   nozzleTemp: number;
   bedTemp: number;
   nonplanarMode: string;
@@ -173,6 +178,11 @@ export default function App() {
   const [autoOrient, setAutoOrient] = useState(false);
   const [material, setMaterial] = useState("PLA");
   const [customTemperature, setCustomTemperature] = useState(false);
+  const [customCooling, setCustomCooling] = useState(false);
+  const [fanSpeed, setFanSpeed] = useState(100);
+  const [customRetraction, setCustomRetraction] = useState(false);
+  const [retractLength, setRetractLength] = useState(0.8);
+  const [retractSpeed, setRetractSpeed] = useState(35);
   const [nozzleTemp, setNozzleTemp] = useState(220);
   const [bedTemp, setBedTemp] = useState(60);
   const [quality, setQuality] = useState("Standard");
@@ -726,7 +736,7 @@ export default function App() {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
         layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, nozzleTemp, bedTemp, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, customCooling, fanSpeed, customRetraction, retractLength, retractSpeed, nozzleTemp, bedTemp, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         conicalAngle, slantAngle, slantDirection, collisionCheck
@@ -818,7 +828,7 @@ export default function App() {
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
       layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, nozzleTemp, bedTemp, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, customCooling, fanSpeed, customRetraction, retractLength, retractSpeed, nozzleTemp, bedTemp, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       conicalAngle, slantAngle, slantDirection, collisionCheck
@@ -903,7 +913,7 @@ export default function App() {
     setNotice("Model removed.");
   };
 
-  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,customTemperature,nozzleTemp,bedTemp,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
+  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,customTemperature,customCooling,fanSpeed,customRetraction,retractLength,retractSpeed,nozzleTemp,bedTemp,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
   useEffect(() => {
     if (exportUrl.current) { URL.revokeObjectURL(exportUrl.current); exportUrl.current = ""; }
     for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
@@ -1371,7 +1381,15 @@ export default function App() {
               <option>PLA</option><option>PETG</option>
             </select>
           </label>
-<div className="group-heading"><Palette size={17}/><h3>Spool changes</h3></div><p className="setting-note">Schedule a pause before a layer. Swap the spool at the printer, then resume with the new filament.</p>
+<div className="group-heading"><SlidersHorizontal size={17}/><h3>Cooling and retraction</h3></div>
+          <label className="brick-toggle"><input type="checkbox" checked={customCooling} onChange={event => setCustomCooling(event.target.checked)} /><span>Set custom part-cooling speed</span></label>
+          {customCooling && <div className="range-field"><div><span>Part-cooling fan</span><b>{fanSpeed}%</b></div><input aria-label="Part-cooling fan speed" type="range" min="0" max="100" step="1" value={fanSpeed} onChange={event => setFanSpeed(Number(event.target.value))} /><small className="setting-note">First-layer and overhang settings can change the fan speed.</small></div>}
+          <label className="brick-toggle"><input type="checkbox" checked={customRetraction} onChange={event => setCustomRetraction(event.target.checked)} /><span>Set custom retraction</span></label>
+          {customRetraction && <>
+            <div className="range-field"><div><span>Retraction distance</span><b>{retractLength.toFixed(1)} mm</b></div><input aria-label="Retraction distance" type="range" min="0" max="3" step="0.1" value={retractLength} onChange={event => setRetractLength(Number(event.target.value))} /></div>
+            <div className="range-field"><div><span>Retraction speed</span><b>{retractSpeed} mm/s</b></div><input aria-label="Retraction speed" type="range" min="10" max="100" step="1" value={retractSpeed} onChange={event => setRetractSpeed(Number(event.target.value))} /></div>
+          </>}
+          <div className="group-heading"><Palette size={17}/><h3>Spool changes</h3></div><p className="setting-note">Schedule a pause before a layer. Swap the spool at the printer, then resume with the new filament.</p>
 
           <fieldset className="swap-fields">
           <div className="color-change-editor">

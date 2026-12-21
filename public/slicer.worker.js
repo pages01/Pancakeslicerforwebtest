@@ -317,6 +317,18 @@ async function sliceModel(message) {
         config[plate + "_plate_temp_initial_layer"] = [String(bedTemp)];
       }
     }
+    if (settings.customCooling) {
+      const fanSpeed = Number(settings.fanSpeed);
+      if (!Number.isInteger(fanSpeed) || fanSpeed < 0 || fanSpeed > 100) throw new Error("Fan speed must be between 0 and 100%.");
+      config.fan_min_speed = [String(fanSpeed)];
+      config.fan_max_speed = [String(fanSpeed)];
+    }
+    if (settings.customRetraction) {
+      const length = Number(settings.retractLength), speed = Number(settings.retractSpeed);
+      if (!Number.isFinite(length) || length < 0 || length > 3 || !Number.isFinite(speed) || speed < 10 || speed > 100) throw new Error("Retraction settings are outside the profile limits.");
+      config.retraction_length = [String(length)];
+      config.retraction_speed = [String(speed)];
+    }
     if (isNonplanar && !usesNativeSlant) {
       Object.assign(config, {
         bed_size_x: 220,
