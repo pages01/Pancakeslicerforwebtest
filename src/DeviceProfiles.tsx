@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DeviceLink, displayCode } from "./deviceLink";
+import ToolheadPreview from "./ToolheadPreview";
 import "./device-profiles.css";
 
 export default function DeviceProfiles({ link }: { link: DeviceLink }) {
@@ -44,5 +45,6 @@ export default function DeviceProfiles({ link }: { link: DeviceLink }) {
       {error && <p role="alert">{error}</p>}
       <button className="secondary-btn" onClick={() => link.leave()}>Leave profile on this device</button>
     </section>}
+    <ToolheadPreview />
   </main>;
 }

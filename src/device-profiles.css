@@ -6,3 +6,6 @@
 .devices-card input, .devices-card select { padding: 10px; border: 1px solid #b9c8bb; border-radius: 8px; font: inherit; min-width: 0; }
 .devices-card button { justify-self: start; }
 .profile-code { font: 600 1.1rem monospace; overflow-wrap: anywhere; background: #eff6ef; border-radius: 8px; padding: 12px; }
+
+.toolhead-preview { margin-top: 20px; }
+.toolhead-preview canvas { width: min(100%, 440px); height: auto; border-radius: 10px; }
