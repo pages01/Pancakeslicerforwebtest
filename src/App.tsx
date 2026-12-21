@@ -5,6 +5,7 @@ import {
   ZoomIn, ZoomOut, X, Plus, Trash2, Sparkles, Palette, Move3d, Library, ChevronRight, CircleHelp, Check, Thermometer
 } from "lucide-react";
 import PrinterControl, { pairedKey, type Status } from "./PrinterControl";
+import PancakeTopBar from "./PancakeTopBar";
 import DeviceProfiles from "./DeviceProfiles";
 import { DeviceLink } from "./deviceLink";
 import { CanvasPlateRenderer } from "./CanvasPlateRenderer";
@@ -979,22 +980,25 @@ export default function App() {
   };
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand"><div className="brand-mark"><Layers3 strokeWidth={2.1} size={25} /></div><div>Adventurer <strong>5M</strong> <span>Suite</span></div></div>
-          <nav className="page-nav" aria-label="Main navigation">
-            <button aria-current={page === "workspace" && tab === "prepare" ? "page" : undefined} onClick={() => { setPage("workspace"); setTab("prepare"); }}>Prepare</button>
-            <button aria-current={page === "workspace" && tab === "preview" ? "page" : undefined} disabled={!previewSummary} onClick={() => { setPage("workspace"); setTab("preview"); }}>Preview</button>
-            <button aria-current={page === "devices" ? "page" : undefined} onClick={() => setPage("devices")}>Device</button>
-          </nav>
-          <div className="topbar-actions" hidden={page !== "workspace"}>
-            <button disabled={busy} onClick={() => samplesDialog.current?.showModal()}><Library size={16} />Samples</button>
-            <button disabled={busy || !!loadingSample} onClick={() => fileInput.current?.click()}><Plus size={16} />Import</button>
-            <button className="topbar-slice" disabled={!slicingEnabled} onClick={() => void slice()}>{busy ? "Working…" : "Slice plate"}</button>
-          </div>
-          <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Engine ready" : "Engine status"}</div>
-        </div>
-      </header>
+      <PancakeTopBar
+        page={page}
+        tab={tab}
+        previewReady={!!previewSummary}
+        engine={engine}
+        engineReady={modeReady}
+        busy={busy}
+        loadingSample={!!loadingSample}
+        slicingEnabled={slicingEnabled}
+        hasModel={!!model}
+        exportFile={exportFile}
+        onImport={() => fileInput.current?.click()}
+        onSamples={() => samplesDialog.current?.showModal()}
+        onSlice={() => void slice()}
+        onClearModel={removeModel}
+        onFitView={fitView}
+        onSelectTab={(next) => { setPage("workspace"); setTab(next); }}
+        onSelectDevices={() => setPage("devices")}
+      />
       <div hidden={page !== "devices"}>
         <DeviceProfiles link={deviceLink} status={printerStatus}>
           <PrinterControl link={deviceLink} remote={remotePrinter} remoteMissing={remotePrinterMissing} onStatus={setPrinterStatus} onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />
@@ -1166,7 +1170,7 @@ export default function App() {
 
         </div>
         <aside className="right-panel" ref={inspector} aria-label="Print configuration">
-          <div className="inspector-title"><span className="settings-icon"><SlidersHorizontal size={18}/></span><h2>Print setup</h2></div>
+          <div className="inspector-title"><span className="settings-icon"><SlidersHorizontal size={18}/></span><h2>Settings</h2></div>
           <div className="profile-summary"><div className="machine-icon"><Printer size={24} strokeWidth={1.6} /></div><div><strong>Adventurer 5M</strong><span>0.4 mm nozzle · Single extruder</span></div></div>
           <div className="section-tabs" aria-label="Print setup sections">{(["process","model","filament"] as const).map(key => <button key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{key === "process" ? "Process" : key === "model" ? "Model" : "Filament"}</button>)}</div>
           <fieldset className="setting-fields" disabled={busy || loadingSample !== null}>

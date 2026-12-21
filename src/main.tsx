@@ -1,7 +1,11 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import "./pancake-tokens.css";
 import "./styles.css";
+import "./pancake-shell.css";
+
+document.documentElement.classList.add("orca-parity");
 
 // GitHub Pages cannot configure COOP/COEP response headers directly. This
 // same-origin service worker adds them so the threaded WebAssembly engine can
