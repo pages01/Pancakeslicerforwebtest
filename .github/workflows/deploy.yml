@@ -80,6 +80,8 @@ jobs:
         run: npm test
 
       - name: Build
+        env:
+          VITE_PROFILE_SERVICE_URL: ${{ vars.PROFILE_SERVICE_URL }}
         run: npm run build
 
       - name: Configure Pages

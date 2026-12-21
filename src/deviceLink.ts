@@ -8,7 +8,7 @@ type Envelope = {id:string; type:"request"|"result"|"error"; op:Op; args:Record<
 type Peer = {id:string; link:string; pc:RTCPeerConnection; dc?:RTCDataChannel; ready:Promise<void>; open:()=>void; fail:(e:Error)=>void;
   outgoing:Promise<void>; abort:AbortController; pending:Map<string,{resolve:(v:Packet)=>void;reject:(e:Error)=>void}> };
 const storeKey = "ad5m.profile.v1";
-const cloud = "https://adventurer-5m-device-profiles.artfulhorn2.chatgpt.site";
+const cloud = (import.meta.env.VITE_PROFILE_SERVICE_URL || "https://adventurer-5m-device-profiles.artfulhorn2.chatgpt.site").replace(/\/$/, "");
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
 export const localBridge = () => !!document.querySelector('meta[name="ad5m-bridge"]');

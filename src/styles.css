@@ -266,3 +266,33 @@ progress { width:100%; accent-color:var(--green); }
 @media (max-width: 44rem) {
   .workspace-page .workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+.topbar-actions { display: flex; align-items: center; gap: .35rem; margin-left: auto; }
+.topbar-actions button { min-height: 2.35rem; padding: .4rem .7rem; border: 1px solid #565956; border-radius: .3rem; color: #f2f2ee; }
+.topbar-actions .topbar-slice { background: #ffbf3c; color: #20211f; border-color: #ffbf3c; }
+.topbar-actions button:disabled { opacity: .45; }
+.topbar-actions + .engine-status { margin-left: 0; }
+@media (min-width: 55.01rem) {
+  .topbar-inner { max-width: none; min-height: 3.6rem; padding-inline: 1rem; gap: 1.25rem; }
+  .brand { font-size: 1rem; }
+  .brand-mark { width: 2rem; height: 2rem; border-radius: .35rem; }
+  .page-nav { align-self: stretch; }
+  .page-nav button { border-radius: .25rem; min-width: 5rem; }
+  .workspace-page { height: calc(100dvh - 3.6rem); min-height: 0; padding: 0; overflow: hidden; }
+  .workspace-heading, .workspace-page .page-footer { display: none; }
+  .workspace-page .workspace { height: 100%; gap: 0; grid-template-columns: minmax(19rem, 25rem) minmax(0, 1fr); }
+  .workspace-page .right-panel { overflow-y: auto; border-radius: 0; border-width: 0 1px 0 0; }
+  .workspace-page .stage-column { position: static; height: 100%; overflow-y: auto; gap: 0; }
+  .workspace-page .stage-card { border: 0; border-radius: 0; min-height: 25rem; flex: 1; display: flex; flex-direction: column; }
+  .workspace-page .viewport { flex: 1; height: auto; min-height: 22rem; }
+  .workspace-page .models-card, .workspace-page .comparison-results { border-radius: 0; }
+  .workspace-page .slice-actions .slice-btn { display: none; }
+  .workspace-page .feedback { position: fixed; bottom: 1rem; right: 1rem; margin: 0; }
+}
+@media (max-width: 55rem) {
+  .topbar-actions { display: none; }
+}
+@media (min-width: 55.01rem) {
+  .workspace-page .workspace { align-items: stretch; }
+  .workspace-page .stage-column { grid-template-rows: minmax(0, 1fr) auto; }
+}

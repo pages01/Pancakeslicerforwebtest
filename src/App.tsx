@@ -922,10 +922,16 @@ export default function App() {
         <div className="topbar-inner">
           <div className="brand"><div className="brand-mark"><Layers3 strokeWidth={2.1} size={25} /></div><div>Adventurer <strong>5M</strong> <span>Suite</span></div></div>
           <nav className="page-nav" aria-label="Main navigation">
-            <button aria-current={page === "workspace" ? "page" : undefined} onClick={() => setPage("workspace")}><Grid2X2 size={15} />Workspace</button>
-            <button aria-current={page === "devices" ? "page" : undefined} onClick={() => setPage("devices")}><Printer size={16} />Devices & printer</button>
+            <button aria-current={page === "workspace" && tab === "prepare" ? "page" : undefined} onClick={() => { setPage("workspace"); setTab("prepare"); }}>Prepare</button>
+            <button aria-current={page === "workspace" && tab === "preview" ? "page" : undefined} disabled={!previewSummary} onClick={() => { setPage("workspace"); setTab("preview"); }}>Preview</button>
+            <button aria-current={page === "devices" ? "page" : undefined} onClick={() => setPage("devices")}>Device</button>
           </nav>
-          <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Local engine ready" : "Engine status"}</div>
+          <div className="topbar-actions" hidden={page !== "workspace"}>
+            <button disabled={busy} onClick={() => samplesDialog.current?.showModal()}><Library size={16} />Samples</button>
+            <button disabled={busy || !!loadingSample} onClick={() => fileInput.current?.click()}><Plus size={16} />Import</button>
+            <button className="topbar-slice" disabled={!slicingEnabled} onClick={() => void slice()}>{busy ? "Working…" : "Slice plate"}</button>
+          </div>
+          <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Engine ready" : "Engine status"}</div>
         </div>
       </header>
       <div hidden={page !== "devices"}>
@@ -944,13 +950,7 @@ export default function App() {
         <div className="workspace">
         <div className="stage-column">
           <section className="stage-card" aria-label="Build plate">
-            <div className="view-toolbar">
-              <div className="plate-name"><Box size={17} /> Build plate</div>
-              <div className="view-tabs" aria-label="Viewport mode">
-                <button aria-pressed={tab === "prepare"} onClick={() => setTab("prepare")}>Prepare</button>
-                <button aria-pressed={tab === "preview"} disabled={!previewSummary} onClick={() => setTab("preview")}>Preview</button>
-              </div>
-            </div>
+
           <div
             className={supportPaintMode === "off" ? "viewport" : "viewport support-paint-active"}
             ref={mount}
