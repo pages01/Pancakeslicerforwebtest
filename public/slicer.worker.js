@@ -376,8 +376,12 @@ async function sliceModel(message) {
     const bedOrigin = 0; // AD5M printable_area is centered on the machine origin (-110..110).
     // Centre the raw mesh on the selected bed and put its lowest point at Z=0.
     // The visible Three.js model uses the same normalization.
-    const offsetX = bedOrigin - (bounds.minX + bounds.maxX) / 2;
-    const offsetY = bedOrigin - (bounds.minY + bounds.maxY) / 2;
+    const positionX = Number(settings.positionX ?? 0), positionY = Number(settings.positionY ?? 0);
+    if (!Number.isFinite(positionX) || !Number.isFinite(positionY) || Math.abs(positionX) > 110 || Math.abs(positionY) > 110) {
+      throw new Error("Model position is outside the Adventurer 5M build plate.");
+    }
+    const offsetX = bedOrigin - (bounds.minX + bounds.maxX) / 2 + positionX;
+    const offsetY = bedOrigin - (bounds.minY + bounds.maxY) / 2 + positionY;
     const offsetZ = -bounds.minZ;
 
     // Native Slant uses the same field-coordinate transform as Pancake's C++
@@ -427,7 +431,7 @@ async function sliceModel(message) {
       });
       manifest.modifierVolumes = supportPaint.map((mark, index) => {
         const radius = Math.max(1, Math.min(12, Number(mark.radius) || 4));
-        const px = Number(mark.x), py = Number(mark.y), pz = Number(mark.z);
+        const px = Number(mark.x) + positionX, py = Number(mark.y) + positionY, pz = Number(mark.z);
         if (![px, py, pz].every(Number.isFinite)) {
           throw new Error("A painted support position is invalid; no G-code was exported.");
         }
@@ -457,7 +461,7 @@ async function sliceModel(message) {
     const rows = Math.ceil(copyCount / columns);
     const arrangedWidth = columns * (bounds.maxX - bounds.minX) + (columns - 1) * copySpacing;
     const arrangedDepth = rows * (bounds.maxY - bounds.minY) + (rows - 1) * copySpacing;
-    if (arrangedWidth > 220 || arrangedDepth > 220) {
+    if (arrangedWidth + 2 * Math.abs(positionX) > 220.0001 || arrangedDepth + 2 * Math.abs(positionY) > 220.0001) {
       throw new Error("The requested copies and spacing do not fit on the Adventurer 5M 220 × 220 mm build plate.");
     }
     manifest.instances = Array.from({ length: copyCount }, (_, index) => {

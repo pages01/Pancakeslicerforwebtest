@@ -296,3 +296,9 @@ progress { width:100%; accent-color:var(--green); }
   .workspace-page .workspace { align-items: stretch; }
   .workspace-page .stage-column { grid-template-rows: minmax(0, 1fr) auto; }
 }
+.plate-tools { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; max-width: calc(100% - 1rem); overflow-x: auto; background: #343635ee; border: 1px solid var(--line); border-radius: .35rem; }
+.plate-tools button { color: #efefec; min-height: 2.45rem; padding: .4rem .65rem; font-size: .82rem; white-space: nowrap; }
+.plate-tools button:hover { background: #50544e; }
+.plate-tools button[aria-pressed=true] { background: #ffbf3c; color: #20211f; }
+@media (max-width: 44rem) { .plate-tools { left: .45rem; right: .45rem; transform: none; max-width: none; } .plate-tools button { flex: 1; min-height: 44px; padding-inline: .45rem; } .viewport-meta { top: 3.7rem; } }
+@media (max-width: 44rem) { .viewport .view-tools { top: 4.25rem; } }

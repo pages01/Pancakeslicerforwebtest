@@ -94,6 +94,7 @@ export function checkMesh(mesh) {
     }
   }
   if (max.some((n,i) => n-min[i] > 220.0001 || n <= min[i])) throw new RequestError(400, 'The model must fit inside the 220 mm build volume.');
+  return { min, max };
 }
 
 export async function handleNativeSlice(req, res) {
@@ -120,14 +121,20 @@ export async function handleNativeSlice(req, res) {
       chunks.push(chunk);
     }
     const mesh = Buffer.concat(chunks);
-    checkMesh(mesh);
+    const bounds = checkMesh(mesh);
+    const positionX = Number(s.positionX ?? 0), positionY = Number(s.positionY ?? 0);
+    if (!Number.isFinite(positionX) || !Number.isFinite(positionY) ||
+        Math.abs(positionX) + (bounds.max[0] - bounds.min[0]) / 2 > 110.00005 ||
+        Math.abs(positionY) + (bounds.max[1] - bounds.min[1]) / 2 > 110.00005) {
+      throw new RequestError(400, 'The model position is outside the Adventurer 5M build plate.');
+    }
     folder = await mkdtemp(path.join(tmpdir(),'ad5m-slice-'));
     await Promise.all([writeFile(path.join(folder,'part.stl'),mesh),writeFile(path.join(folder,'options.json'),JSON.stringify(options))]);
     const { binary, catalog } = enginePaths();
     const output = path.join(folder,'plate.gcode');
     try {
       await run(binary, ['--catalog',catalog,'--datadir',folder,'--printer','Flashforge Adventurer 5M 0.4 Nozzle','--process','0.20mm Standard',
-        '--filament','Generic ' + material,'--center','0,0','--set-file',path.join(folder,'options.json'),'-o',output,path.join(folder,'part.stl')],
+        '--filament','Generic ' + material,'--center',positionX + ',' + positionY,'--set-file',path.join(folder,'options.json'),'-o',output,path.join(folder,'part.stl')],
         { cwd: folder, signal: abort.signal, timeout: 5 * 60_000, killSignal:'SIGKILL', maxBuffer: 4 * 1024 * 1024 });
     } catch (err) {
       const lines = String(err.stderr || '') + String(err.stdout || '');

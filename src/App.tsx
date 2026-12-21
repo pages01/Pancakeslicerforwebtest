@@ -81,6 +81,8 @@ type SliceSettings = {
   brimWidth: number;
   interlockingPerimeters: boolean;
   copies: number;
+  positionX: number;
+  positionY: number;
   copySpacing: number;
   supportStyle: string;
   supportThresholdAngle: number;
@@ -118,6 +120,7 @@ export default function App() {
   const [, setDeviceRevision] = useState(0);
   useEffect(() => { const unsubscribe = deviceLink.subscribe(() => setDeviceRevision(n => n + 1)); deviceLink.start(); return () => { unsubscribe(); deviceLink.stop(); }; }, [deviceLink]);
   const mount = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ pointerId: number; start: THREE.Vector3; x: number; y: number; maxX: number; maxY: number } | null>(null);
   const sceneRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
@@ -155,6 +158,8 @@ export default function App() {
   const [brimWidth, setBrimWidth] = useState(0);
   const [interlockingPerimeters, setInterlockingPerimeters] = useState(false);
   const [copies, setCopies] = useState(1);
+  const [placement, setPlacement] = useState({ x: 0, y: 0 });
+  const [plateTool, setPlateTool] = useState<"orbit" | "move">("orbit");
   const [copySpacing, setCopySpacing] = useState(5);
   const [supportStyle, setSupportStyle] = useState("normal(auto)");
   const [supportThresholdAngle, setSupportThresholdAngle] = useState(30);
@@ -541,6 +546,7 @@ export default function App() {
         new THREE.MeshStandardMaterial({ color: "#dfad45", metalness: 0.14, roughness: 0.47 })
       );
       preview.rotation.x = -Math.PI / 2;
+      preview.position.set(placement.x, 0, -placement.y);
       preview.castShadow = true;
       preview.receiveShadow = true;
       preview.userData.isImported = true;
@@ -574,6 +580,13 @@ export default function App() {
     rebuildTransformedModel(sourceModelRef.current);
     // Transform controls intentionally regenerate both the viewport mesh and the STL sent to the slicer.
   }, [sourceRevision, scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient]);
+
+  useEffect(() => {
+    const view = sceneRef.current;
+    if (!view?.model) return;
+    view.model.position.set(placement.x, 0, -placement.y);
+    redraw();
+  }, [placement, model]);
 
   useEffect(() => {
     setSupportPaintMarks([]);
@@ -622,6 +635,8 @@ export default function App() {
     if (sourceModelRef.current) disposeModel(sourceModelRef.current);
     sourceModelRef.current = object;
     setFileName(name);
+    setPlacement({ x: 0, y: 0 });
+    setPlateTool("orbit");
     setSourceRevision(value => value + 1);
     setSupportPaintMarks([]); setSupportPaintMode("off");
     setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
@@ -736,7 +751,7 @@ export default function App() {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
         layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, customCooling, fanSpeed, customRetraction, retractLength, retractSpeed, nozzleTemp, bedTemp, nonplanarMode,
+          copies, positionX: placement.x, positionY: placement.y, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, customCooling, fanSpeed, customRetraction, retractLength, retractSpeed, nozzleTemp, bedTemp, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
         conicalAngle, slantAngle, slantDirection, collisionCheck
@@ -828,7 +843,7 @@ export default function App() {
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
       layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, customCooling, fanSpeed, customRetraction, retractLength, retractSpeed, nozzleTemp, bedTemp, nonplanarMode,
+          copies, positionX: placement.x, positionY: placement.y, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, customTemperature, customCooling, fanSpeed, customRetraction, retractLength, retractSpeed, nozzleTemp, bedTemp, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
       conicalAngle, slantAngle, slantDirection, collisionCheck
@@ -913,7 +928,7 @@ export default function App() {
     setNotice("Model removed.");
   };
 
-  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,customTemperature,customCooling,fanSpeed,customRetraction,retractLength,retractSpeed,nozzleTemp,bedTemp,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
+  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,placement.x,placement.y,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,customTemperature,customCooling,fanSpeed,customRetraction,retractLength,retractSpeed,nozzleTemp,bedTemp,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
   useEffect(() => {
     if (exportUrl.current) { URL.revokeObjectURL(exportUrl.current); exportUrl.current = ""; }
     for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
@@ -946,6 +961,17 @@ export default function App() {
     const target = view.controls.target;
     view.camera.position.sub(target).multiplyScalar(factor).add(target);
     view.controls.update(); redraw();
+  };
+  const platePoint = (view: NonNullable<typeof sceneRef.current>, clientX: number, clientY: number) => {
+    const rect = view.renderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(pointer, view.camera);
+    return { ray, point: ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()) };
+  };
+  const scalePlateModel = (factor: number) => {
+    const scaled = (value: number) => Math.max(10, Math.min(300, Math.round(value * factor)));
+    setScaleX(scaled); setScaleY(scaled); setScaleZ(scaled); setScaleUniform(scaled);
   };
   const openSection = (value: typeof section) => {
     setSection(value);
@@ -989,6 +1015,48 @@ export default function App() {
           <div
             className={supportPaintMode === "off" ? "viewport" : "viewport support-paint-active"}
             ref={mount}
+            onPointerDownCapture={(event) => {
+              const view = sceneRef.current;
+              if (plateTool !== "move" || supportPaintMode !== "off" || tab !== "prepare" || busy || !view?.model || event.target !== view.renderer.domElement) return;
+              const { ray, point } = platePoint(view, event.clientX, event.clientY);
+              if (!point || !ray.intersectObject(view.model, false).length) return;
+              const geometry = (view.model as THREE.Mesh).geometry;
+              geometry.computeBoundingBox();
+              const size = geometry.boundingBox?.getSize(new THREE.Vector3());
+              if (!size) return;
+              const columns = Math.ceil(Math.sqrt(copies)), rows = Math.ceil(copies / columns);
+              const width = columns * size.x + (columns - 1) * copySpacing;
+              const depth = rows * size.y + (rows - 1) * copySpacing;
+              if (width > 220 || depth > 220) { setNotice("The model and copies exceed the build plate."); return; }
+              dragRef.current = { pointerId: event.pointerId, start: point, x: placement.x, y: placement.y, maxX: (220 - width) / 2, maxY: (220 - depth) / 2 };
+              view.controls.enabled = false;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.preventDefault(); event.stopPropagation();
+            }}
+            onPointerMove={(event) => {
+              const drag = dragRef.current, view = sceneRef.current;
+              if (!drag || drag.pointerId !== event.pointerId || !view?.model) return;
+              const { point } = platePoint(view, event.clientX, event.clientY);
+              if (!point) return;
+              const x = THREE.MathUtils.clamp(drag.x + point.x - drag.start.x, -drag.maxX, drag.maxX);
+              const y = THREE.MathUtils.clamp(drag.y - (point.z - drag.start.z), -drag.maxY, drag.maxY);
+              view.model.position.set(x, 0, -y); redraw(); event.preventDefault();
+            }}
+            onPointerUp={(event) => {
+              const drag = dragRef.current, view = sceneRef.current;
+              if (!drag || drag.pointerId !== event.pointerId || !view?.model) return;
+              dragRef.current = null;
+              setPlacement({ x: Math.round(view.model.position.x * 100) / 100, y: Math.round(-view.model.position.z * 100) / 100 });
+              view.controls.enabled = supportPaintMode === "off";
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+              event.preventDefault();
+            }}
+            onPointerCancel={(event) => {
+              if (dragRef.current?.pointerId !== event.pointerId) return;
+              dragRef.current = null;
+              const view = sceneRef.current;
+              if (view?.model) { view.model.position.set(placement.x, 0, -placement.y); view.controls.enabled = supportPaintMode === "off"; redraw(); }
+            }}
             onPointerDown={(event) => {
               if (supportPaintMode === "off" || tab !== "prepare" || !model || event.target !== sceneRef.current?.renderer.domElement) return;
               const view = sceneRef.current;
@@ -1026,6 +1094,14 @@ export default function App() {
             }}
           >
             <div className="viewport-meta"><span>Perspective</span></div>
+            {tab === "prepare" && model && <div className="plate-tools" aria-label="Model tools">
+              <button aria-pressed={plateTool === "orbit"} onClick={() => setPlateTool("orbit")} title="Orbit view"><MousePointer2 size={16} />Orbit</button>
+              <button aria-pressed={plateTool === "move"} disabled={busy || supportPaintMode !== "off"} onClick={() => setPlateTool("move")} title="Drag model on plate"><Move3d size={16} />Move</button>
+              <button disabled={busy} onClick={() => setRotationZ(value => (value + 90) % 360)} title="Rotate model 90 degrees"><RotateCcw size={16} />Rotate</button>
+              <button disabled={busy} onClick={() => scalePlateModel(0.9)} title="Scale model down" aria-label="Scale model down">−</button>
+              <button disabled={busy} onClick={() => scalePlateModel(1.1)} title="Scale model up" aria-label="Scale model up">+</button>
+              <button disabled={busy} onClick={() => { setPlacement({ x: 0, y: 0 }); setNotice("Model centered on the build plate."); }} title="Center model"><Grid2X2 size={16} />Center</button>
+            </div>}
             {webglAvailable && <div className="view-tools" aria-label="Camera controls">
               <button onClick={fitView} title="Fit model" aria-label="Fit model"><Maximize2 size={17}/></button>
               <button onClick={() => zoom(0.84)} title="Zoom in" aria-label="Zoom in"><ZoomIn size={17}/></button>
@@ -1051,13 +1127,13 @@ export default function App() {
                 </label>
               </div>
             )}
-            {tab === "prepare" && webglAvailable && <div className="viewport-hint"><MousePointer2 size={13}/><span className="mouse-copy">Drag to orbit · Scroll to zoom</span><span className="touch-copy">Drag to orbit · Pinch to zoom</span></div>}
+            {tab === "prepare" && webglAvailable && <div className="viewport-hint"><MousePointer2 size={13}/>{plateTool === "move" ? "Drag the model to move it" : <><span className="mouse-copy">Drag to orbit · Scroll to zoom</span><span className="touch-copy">Drag to orbit · Pinch to zoom</span></>}</div>}
           </div>
           <div className="stage-footer"><span><span className="machine-dot"/> Flashforge Adventurer 5M</span><span>220 × 220 × 220 mm</span></div>
           </section>
           <section className="models-card">
             <div className="card-title"><div><Box size={16}/>Plate objects <span className="object-count">{model ? 1 : 0}</span></div><button className="text-button" disabled={busy || !!loadingSample} onClick={() => fileInput.current?.click()}><Plus size={15}/>{model ? "Replace" : "Add model"}</button></div>
-            {model ? <div className="object-row"><div className="object-icon"><Box size={23} strokeWidth={1.55}/></div><div className="object-meta"><strong>{fileName}</strong><span>{model.size} <i>·</i> {Math.round(model.vertices/3).toLocaleString()} triangles</span></div><button className="model-edit" onClick={() => openSection("model")} aria-label="Transform model"><Move3d size={16}/><span>Transform</span></button><button className="icon-btn" disabled={busy || !!loadingSample} onClick={removeModel} aria-label="Remove model"><Trash2 size={16}/></button></div> : <p className="no-model">No model loaded.</p>}
+            {model ? <div className="object-row"><div className="object-icon"><Box size={23} strokeWidth={1.55}/></div><div className="object-meta"><strong>{fileName}</strong><span>{model.size} <i>·</i> {Math.round(model.vertices/3).toLocaleString()} triangles</span><span>Position X {placement.x.toFixed(1)} · Y {placement.y.toFixed(1)} mm</span></div><button className="model-edit" onClick={() => openSection("model")} aria-label="Transform model"><Move3d size={16}/><span>Transform</span></button><button className="icon-btn" disabled={busy || !!loadingSample} onClick={removeModel} aria-label="Remove model"><Trash2 size={16}/></button></div> : <p className="no-model">No model loaded.</p>}
           </section>
           {comparisonResults.length > 0 && (
             <section className="comparison-results" aria-live="polite">
@@ -1100,7 +1176,7 @@ export default function App() {
               const mode = event.target.value;
               setNonplanarMode(mode);
               if (mode !== "off") { setSupportPaintMode("off"); setNonplanarWave("off"); }
-              if (localPancake && mode !== "off") setCopies(1);
+              if ((localPancake || remoteHost?.native) && mode !== "off") setCopies(1);
               if (mode === "conical" || mode === "slant") { setSupportMode("off"); setCopies(1); }
               if (mode !== "off" && interlockingPerimeters) {
                 setInterlockingPerimeters(false);
@@ -1361,7 +1437,7 @@ export default function App() {
             </section>
           )}
 {!model && <p className="setting-note">Import a model to scale or rotate it.</p>}          <div className="range-field"><div><span>Copies · auto-arranged</span><b>{copies}</b></div>
-            <input disabled={nativeMode || useLocalEngine} type="range" min="1" max="9" step="1" value={copies} onChange={(event) => setCopies(Number(event.target.value))} />
+            <input disabled={nativeMode || useLocalEngine || (needsPancake && !!remoteHost?.native)} type="range" min="1" max="9" step="1" value={copies} onChange={(event) => setCopies(Number(event.target.value))} />
           </div>
           <div className="range-field"><div><span>Copy spacing</span><b>{copySpacing} mm</b></div>
             <input type="range" min="2" max="20" step="1" value={copySpacing} onChange={(event) => setCopySpacing(Number(event.target.value))} />
