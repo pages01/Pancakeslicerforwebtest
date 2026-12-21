@@ -290,6 +290,7 @@ bool load_assimp_textured_model(const std::string &, TexturedMesh &, std::string
             + "  set_source_files_properties(\n"
             + f'    "{source_dir}/Format/AssimpImport.cpp"\n'
             + f'    "{source_dir}/TexturePainting.cpp"\n'
+            + f'    "{source_dir}/ObjColorUtils.cpp"\n'
             + f'    "{source_dir}/TextureToColor/TextureToColor.cpp"\n'
             + f'    "{source_dir}/TextureToColor/ColorUtils.cpp"\n'
             + "    PROPERTIES HEADER_FILE_ONLY TRUE\n"
