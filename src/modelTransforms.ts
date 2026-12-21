@@ -69,7 +69,7 @@ function uniqueQuaternions(faces: FaceSample[]): THREE.Quaternion[] {
   }
   // A broad face placed on the bed is often much more stable than any axis-aligned pose.
   const largest = [...faces].sort((left, right) => right.area - left.area).slice(0, 48);
-  const down = new THREE.Vector3(0, -1, 0);
+  const down = new THREE.Vector3(0, 0, -1);
   for (const face of largest) add(new THREE.Quaternion().setFromUnitVectors(face.normal, down));
   return result;
 }
@@ -79,7 +79,7 @@ function scoreOrientation(faces: FaceSample[], rotation: THREE.Quaternion) {
   const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   let totalArea = 0;
   let supportArea = 0;
-  let minY = Infinity;
+  let minZ = Infinity;
   const rotatedFaces = faces.map((face) => {
     const a = face.a.clone().applyQuaternion(rotation);
     const b = face.b.clone().applyQuaternion(rotation);
@@ -88,21 +88,21 @@ function scoreOrientation(faces: FaceSample[], rotation: THREE.Quaternion) {
     const center = a.clone().add(b).add(c).multiplyScalar(1 / 3);
     const normal = face.normal.clone().applyQuaternion(rotation);
     totalArea += face.area;
-    if (normal.y < -0.7071) supportArea += face.area;
-    minY = Math.min(minY, center.y);
+    if (normal.z < -0.7071) supportArea += face.area;
+    minZ = Math.min(minZ, center.z);
     return { center, normal, area: face.area };
   });
   let contactArea = 0;
   for (const face of rotatedFaces) {
-    if (face.center.y <= minY + 0.45 && face.normal.y < -0.90) {
-      contactArea += face.area * -face.normal.y;
+    if (face.center.z <= minZ + 0.45 && face.normal.z < -0.90) {
+      contactArea += face.area * -face.normal.z;
     }
   }
   const size = max.clone().sub(min);
   const supportFraction = totalArea > 0 ? supportArea / totalArea : 1;
-  const bedPenalty = size.x > 220 || size.z > 220 ? 500 : 0;
+  const bedPenalty = size.x > 220 || size.y > 220 || size.z > 220 ? 500 : 0;
   const stabilityPenalty = contactArea > 0.1 ? 1.5 / Math.sqrt(contactArea) : 4;
-  const score = size.y + size.y * supportFraction * 0.65 + stabilityPenalty + bedPenalty;
+  const score = size.z + size.z * supportFraction * 0.65 + stabilityPenalty + bedPenalty;
   return { score, size };
 }
 

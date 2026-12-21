@@ -43,7 +43,7 @@ const result = processor.processGcode(source, {
 });
 assert.equal(result.ok, true, result.reason);
 assert.equal(result.modified, true);
-assert.equal(result.shiftedLayerCount, 3, "every other eligible layer is shifted");
+assert.equal(result.shiftedLayerCount, 6, "the inner wall stack stays staggered through the interior");
 assert.ok(result.travelHopCount > 0, "travel clearance hops are inserted");
 
 const output = result.gcode;
@@ -58,14 +58,16 @@ for (const index of [0, 1, 8, 9]) {
   assert.doesNotMatch(layerSection(output, index), /Brick Layers inner-wall offset/,
     "bottom/top excluded layer " + index + " stays at normal Z");
 }
-for (const index of [2, 4, 6]) {
+for (const index of [2, 3, 4, 5, 6, 7]) {
   assert.match(layerSection(output, index), /Brick Layers inner-wall offset/,
-    "alternating eligible layer " + index + " is offset");
+    "eligible layer " + index + " is offset");
 }
-for (const index of [3, 5, 7]) {
-  assert.doesNotMatch(layerSection(output, index), /Brick Layers inner-wall offset/,
-    "intermediate layer " + index + " remains nominal");
-}
+// XY/Z travels from the real Orca profile retain XY and gain a clearance hop.
+const combined = processor.processGcode(source.replaceAll("G0 X4", "G0 Z2 X4"), { bottomLayers: 2, topLayers: 2 });
+assert.ok(combined.ok, combined.reason);
+assert.match(layerSection(combined.gcode,2), /G1 Z2 F300/);
+assert.match(layerSection(output,2), /G1 X3 Y2 E10\.5 /);
+assert.match(layerSection(output,8), /G1 X3 Y8 E34\.5 /);
 
 const unsafeRelative = source.replace("G90\n", "G91\n");
 const refused = processor.processGcode(unsafeRelative, {

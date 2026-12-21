@@ -17,7 +17,7 @@
     const requested = new Map();
     for (const change of changes) {
       const layer = Number(change && change.layer);
-      const color = String(change && change.color || "").trim().slice(0, 32);
+      const color = String(change && change.color || "").replace(/[\r\n\x00-\x1f\x7f]/g, " ").trim().slice(0, 32);
       if (!Number.isInteger(layer) || layer < 2 || layer > 10000) {
         return { ok: false, reason: "Each filament change must target layer 2 or later." };
       }

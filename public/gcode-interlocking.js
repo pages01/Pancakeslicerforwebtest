@@ -125,11 +125,13 @@
     for (const layer of layers) {
       const eligible = layer.index >= bottomSkip &&
         layer.index < lastEligibleLayer &&
-        ((layer.index - bottomSkip) % 2 === 0) &&
         layer.hasInnerWall;
       if (!eligible) continue;
       if (!Number.isFinite(layer.z) || !Number.isFinite(layer.height) || layer.height <= 0) {
         return fail("A selected inner-wall layer is missing its nominal Z height or layer height.");
+      }
+      if (layer.z + layer.height / 2 + Math.max(nozzle * 1.5, layer.height * 2) > 220) {
+        return fail("Clearance hops would exceed the Adventurer 5M build height.");
       }
       shiftedLayers.add(layer.index);
       clearanceLayers.add(layer.index);
@@ -149,14 +151,18 @@
     let travelAfterLastInner = false;
     let travelHops = 0;
 
+    let originalFeed = null;
+    let extrusionAdjustment = 0;
+    let inputZ = 0;
     const emitZ = (z, reason) => {
       output.push("G1 Z" + numberText(z) + " F300 ; " + reason);
+      if (originalFeed !== null) output.push("G1 F" + numberText(originalFeed));
       physicalZ = z;
     };
 
-    // Second pass: raise only inner-wall extrusion moves on alternating eligible layers.
+    // Keep the inner wall stack half a layer out of phase with its outer shell.
     // Travel moves on those layers and the following layer receive a conservative Z-hop.
-    for (const line of lines) {
+    for (let line of lines) {
       if (/^\s*;\s*LAYER_CHANGE\b/i.test(line)) {
         layerIndex += 1;
         featureType = "";
@@ -183,6 +189,7 @@
       else if (info.command === "M83") extrusionMode = "relative";
       else if (info.command === "G92" && info.params.E !== undefined) {
         currentE = info.params.E;
+        extrusionAdjustment = 0;
         output.push(line);
         continue;
       }
@@ -199,6 +206,7 @@
       }
 
       const params = info.params;
+      if (params.F !== undefined) originalFeed = params.F;
       const hasXY = params.X !== undefined || params.Y !== undefined;
       const hasZ = params.Z !== undefined;
       let eDelta = 0;
@@ -210,17 +218,19 @@
           currentE = params.E;
         }
       }
-      if (hasZ) physicalZ = params.Z;
+      if (hasZ) inputZ = params.Z;
 
       const layer = layerIndex >= 0 ? layers[layerIndex] : null;
       const isShifted = shiftedLayers.has(layerIndex);
       const needsTravelClearance = clearanceLayers.has(layerIndex);
 
       if (needsTravelClearance && hasXY) {
+        // Preserve the slicer's retraction/wipe and XY feed while replacing its
+        // diagonal travel with an explicit lift, XY travel, then a vertical landing.
         if (hasZ) {
-          return fail("A combined XY/Z move occurs on a layer needing clearance. The original G-code was left untouched.");
+          if (eDelta > EPSILON && Math.abs(params.Z - layer.z) > EPSILON) return fail("Variable-height extrusion cannot be brick-layered.");
+          line = line.replace(/\sZ[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?=\s|;|$)/i, "");
         }
-
         const isExtrusion = eDelta > EPSILON;
         if (isExtrusion) {
           const inner = isShifted && isInnerWall(featureType);
@@ -234,6 +244,13 @@
           if (physicalZ === null || Math.abs(physicalZ - targetZ) > EPSILON) {
             emitZ(targetZ, inner ? "Brick Layers inner-wall offset" : "Brick Layers restore nominal layer height");
           }
+          if (isInnerWall(featureType)) {
+            const previous = shiftedLayers.has(layerIndex - 1) ? layers[layerIndex - 1].height / 2 : 0;
+            const extra = eDelta * (offset - previous) / layer.height;
+            if (extrusionMode === "absolute") extrusionAdjustment += extra;
+            else if (extra) line = line.replace(/\sE[-+.\d]+/i, " E" + numberText(params.E + extra));
+          }
+          if (extrusionMode === "absolute" && extrusionAdjustment) line = line.replace(/\sE[-+.\d]+/i, " E" + numberText(params.E + extrusionAdjustment));
           output.push(line);
           physicalZ = targetZ;
 
@@ -248,26 +265,26 @@
           if (lastInnerExtrusion) travelAfterLastInner = true;
           const offset = isShifted ? layer.height / 2 : 0;
           const clearance = Math.max(nozzle * 1.5, layer.height * 2);
-          const travelZ = layer.z + offset + clearance;
+          const travelZ = Math.max(inputZ, layer.z + offset + clearance);
           if (physicalZ === null || physicalZ < travelZ - EPSILON) {
             emitZ(travelZ, "Brick Layers travel clearance");
             travelHops += 1;
           }
+          if (extrusionMode === "absolute" && params.E !== undefined && extrusionAdjustment) line = line.replace(/\sE[-+.\d]+/i, " E" + numberText(params.E + extrusionAdjustment));
           output.push(line);
-          if (physicalZ === null || physicalZ < travelZ - EPSILON) physicalZ = travelZ;
         }
       } else {
+        if (extrusionMode === "absolute" && params.E !== undefined && extrusionAdjustment) line = line.replace(/\sE[-+.\d]+/i, " E" + numberText(params.E + extrusionAdjustment));
         output.push(line);
+        if (hasZ) physicalZ = params.Z;
       }
-
-      if (hasZ && !hasXY) physicalZ = params.Z;
     }
 
     const halfLayer = shiftedLayers.size
       ? Math.min(...Array.from(shiftedLayers).map((index) => layers[index].height / 2))
       : defaultLayerHeight / 2;
-    const report = "Applied to " + shiftedLayers.size + " alternating inner-wall layers with a " +
-      numberText(halfLayer) + " mm minimum half-layer offset; added " + travelHops +
+    const report = "Applied to " + shiftedLayers.size + " interior inner-wall layers with a " +
+      numberText(halfLayer) + " mm half-layer offset; added " + travelHops +
       " travel-clearance hops. Excluded at least " + bottomSkip + " bottom and " + topSkip +
       " top layers. Experimental G-code—inspect before printing.";
 

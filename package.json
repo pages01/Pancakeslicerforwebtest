@@ -1,30 +1,33 @@
 {
-  "name": "pancakeslicer-web",
+  "name": "adventurer-5m-suite",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/pack-engines.mjs && node scripts/package-local.mjs",
     "preview": "vite preview",
     "download:engine": "bash scripts/download-engine.sh",
     "test:brick-layers": "node scripts/test-brick-layers.mjs",
     "test:multicolor": "node scripts/test-multicolor.mjs",
     "test:native-slant": "node scripts/test-native-slant.mjs",
-    "test": "npm run test:brick-layers && npm run test:multicolor && npm run test:native-slant"
+    "test": "npm run test:brick-layers && npm run test:multicolor && npm run test:native-slant && npm run test:bridge",
+    "printer": "node bridge/server.mjs",
+    "test:bridge": "node --test bridge/test.mjs"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
-    "lucide-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "three": "latest"
+    "@vitejs/plugin-react": "5.1.2",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
   },
   "devDependencies": {
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "@types/three": "latest",
-    "typescript": "latest",
-    "vite": "latest"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "typescript": "7.1.2",
+    "vite": "7.3.1",
+    "fflate": "0.8.4"
   }
 }

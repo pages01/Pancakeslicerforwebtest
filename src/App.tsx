@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Box, ChevronDown, CircleHelp, CloudUpload, FileCode2, FolderOpen, Grid2X2,
-  Layers3, LoaderCircle, Maximize2, MousePointer2, RotateCcw, Settings2,
-  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, Upload, ZoomIn, ZoomOut, X, Palette, Plus, Trash2
+  Box, ChevronDown, Cpu, Download, FileCode2, FolderOpen, Grid2X2, Layers3, LoaderCircle,
+  Maximize2, MousePointer2, Printer, RotateCcw, SlidersHorizontal, TriangleAlert, Upload,
+  ZoomIn, ZoomOut, X, Plus, Trash2, Sparkles, Palette, Move3d, Library, ChevronRight, CircleHelp, Check
 } from "lucide-react";
+import PrinterControl, { pairedKey } from "./PrinterControl";
+import { CanvasPlateRenderer } from "./CanvasPlateRenderer";
+import { makeFlutedVase } from "./flutedVase";
 import * as THREE from "three";
 import { buildGCodePreview, type GCodePreviewSummary } from "./gcodePreview";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -49,7 +52,7 @@ type ComparisonResult = {
   postProcessReport?: string;
   error?: string;
 };
-type CompareRun = { label: string; fileName: string; settings: SliceSettings };
+type CompareRun = { localKey?: string; label: string; fileName: string; settings: SliceSettings };
 function readGcodeComparisonStats(source: string) {
   const time = source.match(/^;\s*estimated printing time(?:\s*\([^)]*\))?\s*=\s*(.+)$/im)?.[1]?.trim();
   const grams = source.match(/^;\s*(?:total\s+)?filament used\s*\[g\]\s*=\s*(.+)$/im)?.[1]?.trim();
@@ -89,6 +92,7 @@ type SliceSettings = {
   curvedTopLayers: number;
   curvedTopShells: number;
   curvedBottomShells: number;
+  conicalAngle: number;
   slantAngle: number;
   slantDirection: number;
   collisionCheck: string;
@@ -99,7 +103,7 @@ export default function App() {
   const sceneRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
-    renderer: THREE.WebGLRenderer;
+    renderer: THREE.WebGLRenderer | CanvasPlateRenderer;
     controls: OrbitControls;
     model?: THREE.Object3D;
   } | null>(null);
@@ -115,10 +119,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [sliceProgress, setSliceProgress] = useState(0);
   const [previewSummary, setPreviewSummary] = useState<GCodePreviewSummary | null>(null);
-  const [notice, setNotice] = useState("Import an STL or OBJ to begin.");
+  const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<"prepare" | "preview">("prepare");
   const [layerHeight, setLayerHeight] = useState(0.20);
-  const [nozzle, setNozzle] = useState(0.4);
+  const nozzle = 0.4;
   const [infill, setInfill] = useState(15);
   const [wallLoops, setWallLoops] = useState(2);
   const [topLayers, setTopLayers] = useState(4);
@@ -164,7 +168,25 @@ export default function App() {
   const [slantAngle, setSlantAngle] = useState(15);
   const [slantDirection, setSlantDirection] = useState(-1);
   const [collisionCheck, setCollisionCheck] = useState("block");
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [conicalAngle, setConicalAngle] = useState(3);
+  const [page, setPage] = useState<"workspace" | "printer">(location.hash === "#printer" ? "printer" : "workspace");
+  const [section, setSection] = useState<"process" | "model" | "filament">("process");
+  const samplesDialog = useRef<HTMLDialogElement>(null);
+  const [sourceRevision, setSourceRevision] = useState(0);
+  const [webglAvailable, setWebglAvailable] = useState(true);
+  const [exportFile, setExportFile] = useState<{name: string; url: string; size: number} | null>(null);
+  const exportUrl = useRef("");
+  const inspector = useRef<HTMLElement>(null);
+  const [printerPaired, setPrinterPaired] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [localPancake, setLocalPancake] = useState(false);
+  const pancakeReady = nonplanarEngineReady || localPancake;
+  const useLocalEngine = localPancake && (nonplanarMode !== "off" && nonplanarMode !== "conical" || !planarEngineReady && nonplanarMode === "off");
+  const nativeMode = (nonplanarMode === "slant" && !localPancake) || nonplanarMode === "conical";
+  const needsPancake = nonplanarMode !== "off" && !nativeMode;
+  const modeReady = useLocalEngine || (needsPancake ? pancakeReady : planarEngineReady);
+  const reviewRequired = nativeMode && collisionCheck !== "warn";
+
   const [sampleSlopes, setSampleSlopes] = useState<Record<string, number>>({});
   const [loadingSample, setLoadingSample] = useState<string | null>(null);
   const [comparisonResults, setComparisonResults] = useState<ComparisonResult[]>([]);
@@ -174,6 +196,7 @@ export default function App() {
   const activeCompareRef = useRef<CompareRun | null>(null);
   const comparisonUrlsRef = useRef<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const slicingEnabled = !!model && !busy && !loadingSample && modeReady && !reviewRequired;
 
   useEffect(() => {
     const worker = new Worker(import.meta.env.BASE_URL + "slicer.worker.js");
@@ -282,15 +305,11 @@ export default function App() {
         setSliceProgress(100);
         const blob = new Blob([message.gcode], { type: "text/plain;charset=utf-8" });
         const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = message.fileName || "pancakeslicer-output.gcode";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 2500);
-        const kb = Math.max(1, Math.round(blob.size / 1024));
-        setNotice("Real G-code exported (" + kb + " KB). " + (message.postProcessReport ? message.postProcessReport + " " : "") + "Review it in a G-code viewer before printing.");
+        if (exportUrl.current) URL.revokeObjectURL(exportUrl.current);
+        exportUrl.current = url;
+        setExportFile({ name: message.fileName || "adventurer-5m.gcode", url, size: blob.size });
+        setNotice(message.postProcessReport || "Slice complete. Your G-code is ready to download.");
+
       } else if (message.type === "slice-error") {
         if (compareActiveRef.current) {
           const run = activeCompareRef.current;
@@ -316,13 +335,15 @@ export default function App() {
     return () => {
       worker.terminate();
       workerRef.current = null;
+      if (exportUrl.current) URL.revokeObjectURL(exportUrl.current);
+      for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
     };
   }, []);
 
   useEffect(() => {
     if (!mount.current) return;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#15191f");
+    scene.background = new THREE.Color("#eff3ef");
     const camera = new THREE.PerspectiveCamera(
       42,
       mount.current.clientWidth / mount.current.clientHeight,
@@ -330,23 +351,29 @@ export default function App() {
       2000
     );
     camera.position.set(115, 95, 125);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    let renderer: THREE.WebGLRenderer | CanvasPlateRenderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" }); }
+    catch {
+      try { renderer = new CanvasPlateRenderer(); }
+      catch { setWebglAvailable(false); return; }
+    }
     const renderPixelRatio = () => Math.min(
       window.devicePixelRatio || 1,
       window.innerWidth >= 768 ? 1.75 : 1.5
     );
     renderer.setPixelRatio(renderPixelRatio());
     renderer.setSize(mount.current.clientWidth, mount.current.clientHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    if (renderer instanceof THREE.WebGLRenderer) {
+      renderer.shadowMap.enabled = false;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
     mount.current.appendChild(renderer.domElement);
-    scene.add(new THREE.HemisphereLight(0xdde8ff, 0x343b48, 2.1));
+    scene.add(new THREE.HemisphereLight(0xf6fff5, 0x587968, 1.7));
     const key = new THREE.DirectionalLight(0xffffff, 2.3);
-    key.position.set(80, 120, 60);
+    key.position.set(-70, 120, 80);
     key.castShadow = true;
     scene.add(key);
-    scene.add(new THREE.GridHelper(220, 44, "#424b58", "#292f38"));
+    scene.add(new THREE.GridHelper(220, 44, "#a9b9af", "#cbd6cd"));
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(220, 220),
       new THREE.ShadowMaterial({ opacity: 0.18 })
@@ -355,32 +382,30 @@ export default function App() {
     floor.position.y = -0.08;
     floor.receiveShadow = true;
     scene.add(floor);
-    const axes = new THREE.AxesHelper(35);
+    const axes = new THREE.AxesHelper(12);
     axes.position.set(-110, 0.1, -110);
     scene.add(axes);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.enableDamping = false;
     controls.dampingFactor = 0.07;
     controls.target.set(0, 18, 0);
     sceneRef.current = { scene, camera, renderer, controls };
-    let frame = 0;
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
+    const draw = () => { renderer.render(scene, camera); };
+    controls.addEventListener("change", draw);
+    draw();
     const resize = () => {
-      if (!mount.current) return;
+      if (!mount.current?.clientWidth || !mount.current.clientHeight) return;
       camera.aspect = mount.current.clientWidth / mount.current.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(renderPixelRatio());
       renderer.setSize(mount.current.clientWidth, mount.current.clientHeight);
+      draw();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(mount.current);
     return () => {
-      cancelAnimationFrame(frame);
+      controls.removeEventListener("change", draw);
+      sceneRef.current = null;
       observer.disconnect();
       controls.dispose();
       renderer.dispose();
@@ -407,6 +432,10 @@ export default function App() {
     });
   };
 
+  const redraw = () => {
+    const view = sceneRef.current;
+    if (view) view.renderer.render(view.scene, view.camera);
+  };
   const fitView = () => {
     const view = sceneRef.current;
     if (!view) return;
@@ -421,11 +450,13 @@ export default function App() {
     const center = bounds.getCenter(new THREE.Vector3());
     view.controls.target.copy(center);
     const max = Math.max(size.x, size.y, size.z);
-    view.camera.position.copy(center).add(new THREE.Vector3(max * 1.5, max * 1.15, max * 1.5));
+    const distance = max * Math.max(1, 0.92 / view.camera.aspect);
+    view.camera.position.copy(center).add(new THREE.Vector3(distance * 1.24, distance * 0.79, distance * 1.48));
     view.camera.near = Math.max(0.01, max / 1000);
     view.camera.far = max * 100;
     view.camera.updateProjectionMatrix();
     view.controls.update();
+    redraw();
   };
 
   useEffect(() => {
@@ -439,10 +470,10 @@ export default function App() {
         if (layerIndex > 0) layerGroup.visible = layerIndex <= previewLayer;
       }
     }
-    fitView();
-  }, [tab, previewSummary, previewLayer]);
+    redraw();
+  }, [tab, previewSummary, previewLayer, page]);
 
-  const viewModel = () => Boolean(sceneRef.current);
+
   const viewRemoveToolpath = () => {
     const view = sceneRef.current;
     if (!view || !toolpathRef.current) return;
@@ -460,7 +491,6 @@ export default function App() {
 
   const rebuildTransformedModel = (source: THREE.Object3D) => {
     const view = sceneRef.current;
-    if (!view) return;
     try {
       const transformed = transformObjectToStl(source, {
         scaleX: scaleX / 100, scaleY: scaleY / 100, scaleZ: scaleZ / 100,
@@ -470,22 +500,21 @@ export default function App() {
       geometry.computeVertexNormals();
       const preview = new THREE.Mesh(
         geometry,
-        new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
+        new THREE.MeshStandardMaterial({ color: "#219570", metalness: 0.14, roughness: 0.47 })
       );
       preview.rotation.x = -Math.PI / 2;
       preview.castShadow = true;
       preview.receiveShadow = true;
       preview.userData.isImported = true;
-      if (view.model) {
+      if (view?.model) {
         view.scene.remove(view.model);
         disposeModel(view.model);
       }
-      view.scene.add(preview);
-      view.model = preview;
+      if (view) { view.scene.add(preview); view.model = preview; }
       const baseName = fileName || "model";
       modelFileRef.current = new File(
         [transformed.buffer],
-        baseName.replace(/\\.[^.]+$/, "") + "-transformed.stl",
+        baseName.replace(/\.[^.]+$/, "") + "-transformed.stl",
         { type: "model/stl" }
       );
       setModel({
@@ -494,16 +523,19 @@ export default function App() {
         vertices: geometry.getAttribute("position")?.count ?? 0
       });
       fitView();
+      if (!view) disposeModel(preview);
     } catch (error) {
+      modelFileRef.current = null;
+      setModel(null);
       setNotice("Could not apply model transforms: " + (error instanceof Error ? error.message : "unknown error"));
     }
   };
 
   useEffect(() => {
-    if (!sourceModelRef.current || busy) return;
+    if (!sourceModelRef.current) return;
     rebuildTransformedModel(sourceModelRef.current);
     // Transform controls intentionally regenerate both the viewport mesh and the STL sent to the slicer.
-  }, [scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient, busy]);
+  }, [sourceRevision, scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, autoOrient]);
 
   useEffect(() => {
     setSupportPaintMarks([]);
@@ -534,8 +566,10 @@ export default function App() {
       group.add(marker);
     }
     target.add(group);
+    redraw();
     return () => {
       target.remove(group);
+      redraw();
       group.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
@@ -546,76 +580,42 @@ export default function App() {
     };
   }, [supportPaintMarks, model]);
 
+  const useModel = (object: THREE.Object3D, name: string) => {
+    if (sourceModelRef.current) disposeModel(sourceModelRef.current);
+    sourceModelRef.current = object;
+    setFileName(name);
+    setSourceRevision(value => value + 1);
+    setSupportPaintMarks([]); setSupportPaintMode("off");
+    setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
+    setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
+    setColorChanges([]); setPreviewSummary(null); setPreviewLayer(1); setTab("prepare");
+    setComparisonResults([]);
+    viewRemoveToolpath();
+    samplesDialog.current?.close();
+  };
+  useEffect(() => {
+    useModel(makeFlutedVase(), "Fluted vase.stl");
+    return () => {
+      if (sourceModelRef.current) disposeModel(sourceModelRef.current);
+      sourceModelRef.current = null;
+    };
+  }, []);
   const importFile = async (file: File) => {
-    setBusy(true);
-    setNotice("Loading model…");
+    if (busy) return;
+    setBusy(true); setNotice("Loading model…");
     try {
       let object: THREE.Object3D;
       const extension = file.name.split(".").pop()?.toLowerCase();
-      if (extension === "stl") {
-        const geometry = new STLLoader().parse(await file.arrayBuffer());
-        geometry.computeVertexNormals();
-        object = new THREE.Mesh(
-          geometry,
-          new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
-        );
-      } else if (extension === "obj") {
-        object = new OBJLoader().parse(await file.text());
-        object.traverse((item) => {
-          if (item instanceof THREE.Mesh) {
-            item.material = new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.18, roughness: 0.48 });
-          }
-        });
-      } else {
-        setNotice("This build imports STL and OBJ files. Native 3MF project import is not connected yet.");
-        return;
-      }
-      sourceModelRef.current = object;
-      setSupportPaintMarks([]);
-      setSupportPaintMode("off");
-      setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
-      setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
-      modelFileRef.current = file;
-      setModelFileName(file.name);
-      if (toolpathRef.current) {
-        viewRemoveToolpath();
-      }
-      setPreviewSummary(null);
-      setPreviewLayer(1);
-      setColorChanges([]);
-      setTab("prepare");
-      const transformed = transformObjectToStl(object, {
-        scaleX: 1, scaleY: 1, scaleZ: 1,
-        rotationX: 0, rotationY: 0, rotationZ: 0, autoOrient: false
-      });
-      const geometry = new STLLoader().parse(transformed.buffer.slice(0));
-      geometry.computeVertexNormals();
-      const preview = new THREE.Mesh(
-        geometry,
-        new THREE.MeshStandardMaterial({ color: "#b8c4d4", metalness: 0.22, roughness: 0.42 })
-      );
-      preview.rotation.x = -Math.PI / 2;
-      preview.castShadow = true; preview.receiveShadow = true;
-      preview.userData.isImported = true;
-      if (viewModel()) {
-        const view = sceneRef.current!;
-        if (view.model) { view.scene.remove(view.model); disposeModel(view.model); }
-        view.scene.add(preview); view.model = preview;
-      }
-      modelFileRef.current = new File([transformed.buffer], file.name.replace(/\\.[^.]+$/, "") + "-transformed.stl", { type: "model/stl" });
-      setModel({
-        name: file.name,
-        size: [transformed.size.x, transformed.size.y, transformed.size.z].map((value) => value.toFixed(1)).join(" × ") + " mm",
-        vertices: geometry.getAttribute("position")?.count ?? 0
-      });
-      setNotice("Model loaded. Transform controls update both the preview and sliced STL.");
-      setPanelOpen(false);
-      fitView();
+      if (extension === "stl") object = new THREE.Mesh(new STLLoader().parse(await file.arrayBuffer()));
+      else if (extension === "obj") object = new OBJLoader().parse(await file.text());
+      else throw new Error("Choose an STL or OBJ file.");
+      const bounds = new THREE.Box3().setFromObject(object);
+      if (bounds.isEmpty() || !Number.isFinite(bounds.max.length())) throw new Error("This file contains no valid mesh.");
+      useModel(object, file.name);
+      setNotice("");
     } catch (error) {
-      setNotice("Could not read this model: " + (error instanceof Error ? error.message : "unknown error"));
-    } finally {
-      setBusy(false);
-    }
+      setNotice("Could not import model. " + (error instanceof Error ? error.message : "Check the file format."));
+    } finally { setBusy(false); }
   };
   const loadSample = async (sample: typeof SAMPLE_MODELS[number]) => {
     if (busy || loadingSample) return;
@@ -642,20 +642,14 @@ export default function App() {
     }
   };
 
-  const setModelFileName = (name: string) => setFileName(name);
+
 
   const slice = async () => {
     const file = modelFileRef.current;
     const worker = workerRef.current;
     if (!file || !worker || busy) return;
-    const needsPancakeEngine = nonplanarMode !== "off" && nonplanarMode !== "slant";
-    if (needsPancakeEngine ? !nonplanarEngineReady : !planarEngineReady) {
-      setNotice(needsPancakeEngine
-        ? "The Pancake non-planar WebAssembly engine has not passed its build and curved-toolpath tests yet."
-        : "The standard OrcaSlicer browser engine is not available in this deployment.");
-      return;
-    }
-    if (nonplanarMode === "slant" && collisionCheck !== "warn") {
+    if (!modeReady) { setNotice(engine); return; }
+    if (reviewRequired) {
       setNotice("Native Slant is blocked by default until its full printhead collision verifier is ported. Choose the explicit Warn/experimental-output policy to create a review-only toolpath.");
       return;
     }
@@ -666,13 +660,14 @@ export default function App() {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
         layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: supportPaintMarks, seamPosition, colorChanges, material, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
-        slantAngle, slantDirection, collisionCheck
+        conicalAngle, slantAngle, slantDirection, collisionCheck
       };
       worker.postMessage({
         type: "slice",
+        localKey: useLocalEngine ? pairedKey() : undefined,
         model: buffer,
         extension: file.name.split(".").pop()?.toLowerCase() || "stl",
         fileName: file.name,
@@ -711,6 +706,7 @@ export default function App() {
         type: "slice",
         model: buffer,
         extension: file.name.split(".").pop()?.toLowerCase() || "stl",
+        localKey: next.localKey,
         fileName: next.fileName,
         settings: next.settings
       }, [buffer]);
@@ -728,11 +724,11 @@ export default function App() {
     const file = modelFileRef.current;
     const worker = workerRef.current;
     if (!file || !worker || busy || nonplanarMode === "off") return;
-    if (!planarEngineReady || (nonplanarMode !== "slant" && !nonplanarEngineReady)) {
+    if ((!planarEngineReady && !localPancake) || !modeReady) {
       setNotice("The required slicing engine is not available for this comparison.");
       return;
     }
-    if (nonplanarMode === "slant" && collisionCheck !== "warn") {
+    if (reviewRequired) {
       setNotice("Native Slant comparison is blocked by default until its full printhead collision verifier is ported. Choose the explicit Warn/experimental-output policy first.");
       return;
     }
@@ -741,16 +737,16 @@ export default function App() {
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
       layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
-          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: supportPaintMarks, seamPosition, colorChanges, material, nonplanarMode,
+          copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
-      slantAngle, slantDirection, collisionCheck
+      conicalAngle, slantAngle, slantDirection, collisionCheck
     };
     const planarSettings: SliceSettings = { ...selectedSettings, nonplanarMode: "off", nonplanarWave: "off" };
     const stem = file.name.replace(/\.[^.]+$/, "");
     compareQueueRef.current = [
-      { label: "Planar baseline", fileName: stem + "-planar.gcode", settings: planarSettings },
-      { label: "Selected · " + nonplanarMode.replace(/_/g, " "), fileName: stem + "-nonplanar.gcode", settings: selectedSettings }
+      { localKey: planarEngineReady ? undefined : pairedKey(), label: "Planar baseline", fileName: stem + "-planar.gcode", settings: planarSettings },
+      { localKey: useLocalEngine ? pairedKey() : undefined, label: "Selected · " + nonplanarMode.replace(/_/g, " "), fileName: stem + "-nonplanar.gcode", settings: selectedSettings }
     ];
     compareActiveRef.current = true;
     compareAdvanceRef.current = false;
@@ -801,7 +797,10 @@ export default function App() {
       view.model = undefined;
     }
     modelFileRef.current = null;
+    if (sourceModelRef.current) disposeModel(sourceModelRef.current);
     sourceModelRef.current = null;
+    setSourceRevision(value => value + 1);
+    redraw();
     setSupportPaintMarks([]);
     setSupportPaintMode("off");
     if (toolpathRef.current) {
@@ -823,55 +822,70 @@ export default function App() {
     setNotice("Model removed.");
   };
 
+  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
+  useEffect(() => {
+    if (exportUrl.current) { URL.revokeObjectURL(exportUrl.current); exportUrl.current = ""; }
+    for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
+    comparisonUrlsRef.current = [];
+    setComparisonResults([]); setExportFile(null); setPreviewSummary(null); setTab("prepare");
+    viewRemoveToolpath(); redraw();
+  }, [settingsKey]);
+  async function sendToPrinter() {
+    if (!exportFile || !pairedKey() || sending) return;
+    setSending(true);
+    try {
+      const blob = await (await fetch(exportFile.url)).blob();
+      const response = await fetch("/api/5m/upload", { method: "POST", redirect: "error",
+        headers: { Authorization: "Bearer " + pairedKey(), "Content-Type": "application/octet-stream",
+          "X-Model-Name": exportFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_") }, body: blob });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not store the file.");
+      setNotice("Saved " + data.name + " on the printer. Select it on the touchscreen to print.");
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Could not transfer this file."); }
+    finally { setSending(false); }
+  }
+  const zoom = (factor: number) => {
+    const view = sceneRef.current;
+    if (!view) return;
+    const target = view.controls.target;
+    view.camera.position.sub(target).multiplyScalar(factor).add(target);
+    view.controls.update(); redraw();
+  };
+  const openSection = (value: typeof section) => {
+    setSection(value);
+    inspector.current?.scrollIntoView({ block: "nearest" });
+  };
   return (
-    <div className={panelOpen ? "app-shell panel-open" : "app-shell"}>
+    <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark"><Layers3 size={19} /></div>
-          <div><strong>PANCAKE<span>SLICER</span></strong><small>WEB EXPERIMENT</small></div>
-        </div>
-        <div className="top-center"><span className="status-dot" />{engine}<span className="version">WASM</span></div>
-        <div className="top-actions">
-          <button
-            className="mobile-panel-toggle"
-            onClick={() => setPanelOpen((open) => !open)}
-            aria-label={panelOpen ? "Close controls" : "Open controls"}
-            aria-expanded={panelOpen}
-            aria-controls="settings-panel"
-          >
-            {panelOpen ? <X size={16} /> : <SlidersHorizontal size={16} />}
-            <span>{panelOpen ? "Close" : "Controls"}</span>
-          </button>
-          <button className="icon-btn header-help" title="Help" aria-label="Help"><CircleHelp size={17} /></button>
-          <button className="profile" aria-label="PancakeSlicer profile">PS</button>
+        <div className="topbar-inner">
+          <div className="brand"><div className="brand-mark"><Layers3 strokeWidth={2.1} size={25} /></div><div>Adventurer <strong>5M</strong> <span>Suite</span></div></div>
+          <nav className="page-nav" aria-label="Main navigation">
+            <button aria-current={page === "workspace" ? "page" : undefined} onClick={() => setPage("workspace")}><Grid2X2 size={15} />Workspace</button>
+            <button aria-current={page === "printer" ? "page" : undefined} onClick={() => setPage("printer")}><Printer size={16} />Printer</button>
+          </nav>
+          <div className={planarEngineReady ? "engine-status ready" : "engine-status"} title={engine}><span className="status-dot"/>{planarEngineReady ? "Local engine ready" : "Engine status"}</div>
         </div>
       </header>
-      <div className="workspace">
-        <aside className="left-rail">
-          <button className="rail-btn active" title="Prepare"><Box /></button>
-          <button className="rail-btn" title="Preview"><Grid2X2 /></button>
-          <div className="rail-spacer" />
-          <button className="rail-btn" title="Settings"><Settings2 /></button>
-        </aside>
-        <main className="viewport-column">
-          <div className="view-toolbar">
-            <div className="view-tabs">
-              <button className={tab === "prepare" ? "selected" : ""} onClick={() => setTab("prepare")}>Prepare</button>
-              <button className={tab === "preview" ? "selected" : ""} onClick={() => setTab("preview")}>Preview</button>
-            </div>
-            <div className="view-tools">
-              <button onClick={fitView} title="Fit model"><Maximize2 size={16} /></button>
-              <button title="Zoom in" onClick={() => {
-                const view = sceneRef.current;
-                if (view) { view.camera.position.multiplyScalar(0.85); view.controls.update(); }
-              }}><ZoomIn size={16} /></button>
-              <button title="Zoom out" onClick={() => {
-                const view = sceneRef.current;
-                if (view) { view.camera.position.multiplyScalar(1.15); view.controls.update(); }
-              }}><ZoomOut size={16} /></button>
-              <button title="Reset view" onClick={fitView}><RotateCcw size={16} /></button>
-            </div>
+      {page === "printer" && <PrinterControl onPrinter={setPrinterPaired} onNative={setLocalPancake} onWorkspace={() => setPage("workspace")} />}
+      <main className="workspace-page" hidden={page !== "workspace"}>
+        <div className="workspace-heading">
+          <div><h1>Slicing workspace</h1></div>
+          <div className="heading-actions">
+            <button className="secondary-btn" disabled={busy} onClick={() => samplesDialog.current?.showModal()}><Library size={16} />Samples</button>
+            <button className="primary-btn" disabled={busy || !!loadingSample} onClick={() => fileInput.current?.click()}><Plus size={17}/>Import model</button>
           </div>
+        </div>
+        <div className="workspace">
+        <div className="stage-column">
+          <section className="stage-card" aria-label="Build plate">
+            <div className="view-toolbar">
+              <div className="plate-name"><Box size={17} /> Build plate</div>
+              <div className="view-tabs" aria-label="Viewport mode">
+                <button aria-pressed={tab === "prepare"} onClick={() => setTab("prepare")}>Prepare</button>
+                <button aria-pressed={tab === "preview"} disabled={!previewSummary} onClick={() => setTab("preview")}>Preview</button>
+              </div>
+            </div>
           <div
             className={supportPaintMode === "off" ? "viewport" : "viewport support-paint-active"}
             ref={mount}
@@ -908,10 +922,16 @@ export default function App() {
             onDrop={(event) => {
               event.preventDefault();
               const file = event.dataTransfer.files?.[0];
-              if (file) void importFile(file);
+              if (file && !loadingSample) void importFile(file);
             }}
           >
-            <div className="viewport-hint"><MousePointer2 size={13} /> Drag to orbit <span>·</span> Scroll to zoom</div>
+            <div className="viewport-meta"><span>Perspective</span></div>
+            {webglAvailable && <div className="view-tools" aria-label="Camera controls">
+              <button onClick={fitView} title="Fit model" aria-label="Fit model"><Maximize2 size={17}/></button>
+              <button onClick={() => zoom(0.84)} title="Zoom in" aria-label="Zoom in"><ZoomIn size={17}/></button>
+              <button onClick={() => zoom(1.18)} title="Zoom out" aria-label="Zoom out"><ZoomOut size={17}/></button>
+            </div>}
+            {(!webglAvailable || !model) && <div className="empty-state"><Box size={28}/><h2>{!webglAvailable ? "3D view unavailable" : "Empty build plate"}</h2><p>{!webglAvailable ? "Enable WebGL to orbit the model. Slicing and export are still available." : "Import an STL or OBJ, or choose a sample."}</p></div>}
             {tab === "preview" && previewSummary && (
               <div className="preview-overlay">
                 <strong>G-code toolpath preview</strong>
@@ -931,131 +951,144 @@ export default function App() {
                 </label>
               </div>
             )}
-            {!model && (
-              <div className="empty-state">
-                <div className="empty-cube"><Box size={38} /></div>
-                <h2>Your build plate is empty</h2>
-                <p>Import a 3D model to inspect and slice it in the browser.</p>
-                <button className="primary-btn" onClick={() => fileInput.current?.click()}>
-                  <Upload size={16} /> Import 3D model
-                </button>
-                <div className="sample-library">
-                  <div className="sample-library-heading"><strong>Try a built-in model</strong><span>ORIGINAL PANCAKESLICER SAMPLES</span></div>
-                  <div className="sample-grid">
-                    {SAMPLE_MODELS.map((sample) => (
-                      <div className="sample-card" key={sample.id}>
-                        <button className="sample-card-main" onClick={() => void loadSample(sample)} disabled={busy || loadingSample !== null}>
-                          <img src={import.meta.env.BASE_URL + "samples/" + sample.preview} alt="" />
-                          <span className="sample-card-copy"><strong>{sample.name}</strong><small>{loadingSample === sample.id ? "Loading…" : sample.description}</small></span>
-                        </button>
-                        {sample.slopes.length > 0 && (
-                          <label className="sample-slope">Slope
-                            <select value={sampleSlopes[sample.id] ?? sample.slopes[0]} onChange={(event) => setSampleSlopes((current) => ({ ...current, [sample.id]: Number(event.target.value) }))}>
-                              {sample.slopes.map((slope) => <option key={slope} value={slope}>{slope}°</option>)}
-                            </select>
-                          </label>
-                        )}
-                      </div>
-                    ))}
+            {tab === "prepare" && webglAvailable && <div className="viewport-hint"><MousePointer2 size={13}/><span className="mouse-copy">Drag to orbit · Scroll to zoom</span><span className="touch-copy">Drag to orbit · Pinch to zoom</span></div>}
+          </div>
+          <div className="stage-footer"><span><span className="machine-dot"/> Flashforge Adventurer 5M</span><span>220 × 220 × 220 mm</span></div>
+          </section>
+          <section className="models-card">
+            <div className="card-title"><div><Box size={16}/>Plate objects <span className="object-count">{model ? 1 : 0}</span></div><button className="text-button" disabled={busy || !!loadingSample} onClick={() => fileInput.current?.click()}><Plus size={15}/>{model ? "Replace" : "Add model"}</button></div>
+            {model ? <div className="object-row"><div className="object-icon"><Box size={23} strokeWidth={1.55}/></div><div className="object-meta"><strong>{fileName}</strong><span>{model.size} <i>·</i> {Math.round(model.vertices/3).toLocaleString()} triangles</span></div><button className="model-edit" onClick={() => openSection("model")} aria-label="Transform model"><Move3d size={16}/><span>Transform</span></button><button className="icon-btn" disabled={busy || !!loadingSample} onClick={removeModel} aria-label="Remove model"><Trash2 size={16}/></button></div> : <p className="no-model">No model loaded.</p>}
+          </section>
+          {comparisonResults.length > 0 && (
+            <section className="comparison-results" aria-live="polite">
+              <div className="comparison-heading"><strong>Slice comparison</strong><span>{comparisonResults.length}/2 runs</span></div>
+              {comparisonResults.map((result) => (
+                <div className="comparison-row" key={result.label}>
+                  <div className="comparison-row-top">
+                    <strong>{result.label}</strong>
+                    <span className={result.state === "done" ? "comparison-ok" : "comparison-failed"}>{result.state === "done" ? "Complete" : "Unavailable"}</span>
                   </div>
-                </div>
-                <span>STL and OBJ supported · sample models are converted to STL in your browser</span>
-              </div>
-            )}
-          </div>
-          <div className="bottom-status">
-            <span><span className="status-dot" /> Viewport ready</span><span>Perspective</span><span>mm</span><span>WebGL</span>
-          </div>
-        </main>
-        {panelOpen && <button className="panel-backdrop" onClick={() => setPanelOpen(false)} aria-label="Close controls panel" />}
-        <aside className="right-panel" id="settings-panel">
-          <div className="panel-heading">
-            <div><span className="eyebrow">PROJECT</span><h2>Prepare</h2></div>
-            <button className="icon-btn mobile-panel-close" onClick={() => setPanelOpen(false)} aria-label="Close controls"><X size={17} /></button>
-            <button className="icon-btn desktop-folder-button" aria-label="Project files"><FolderOpen size={17} /></button>
-          </div>
-          <button className="drop-zone" onClick={() => fileInput.current?.click()}>
-            <CloudUpload size={22} /><strong>Import a model</strong><span>Drop an STL or OBJ here, or browse</span>
-          </button>
-          <div className="section-title"><span>MODEL</span><button className="subtle-btn"><ChevronDown size={14} /></button></div>
-          {model ? (
-            <div className="model-card">
-              <div className="model-icon"><FileCode2 size={18} /></div>
-              <div className="model-meta"><strong>{fileName}</strong><span>{model.size}</span><span>{model.vertices.toLocaleString()} vertices</span></div>
-              <button className="icon-btn" onClick={removeModel} title="Remove model">×</button>
-            </div>
-          ) : <div className="no-model">No model imported</div>}
-          <div className="section-title settings-title"><span>MODEL TRANSFORM</span><span className="mode-tag">PREPARE</span></div>
-          {model && (
-            <section className="transform-panel">
-              <div className="transform-heading"><strong>Scale model</strong><span>{scaleUniform ? scaleUniform + "%" : "Independent axes"}</span></div>
-              <label className="field-label transform-check"><input type="checkbox" checked={uniformScale} onChange={(event) => { const locked = event.target.checked; setUniformScale(locked); if (locked) { setScaleUniform(scaleX); setScaleY(scaleX); setScaleZ(scaleX); } }} /> Keep proportions locked</label>
-              {uniformScale ? (
-                <div className="range-field"><div><span>Uniform scale</span><b>{scaleUniform}%</b></div>
-                  <input type="range" min="10" max="300" step="1" value={scaleUniform} onChange={(event) => {
-                    const value = Number(event.target.value);
-                    setScaleUniform(value); setScaleX(value); setScaleY(value); setScaleZ(value);
-                  }} />
-                </div>
-              ) : (
-                <>
-                  {([["X", scaleX, setScaleX], ["Y", scaleY, setScaleY], ["Z", scaleZ, setScaleZ]] as const).map(([axis, value, setter]) => (
-                    <div className="range-field" key={axis}><div><span>{axis} scale</span><b>{value}%</b></div>
-                      <input type="range" min="10" max="300" step="1" value={value} onChange={(event) => setter(Number(event.target.value))} />
+                  {result.state === "done" && result.summary ? (
+                    <div className="comparison-metrics">
+                      {result.timeLabel && <span>Time: {result.timeLabel}</span>}
+                      {result.filamentLabel && <span>Filament: {result.filamentLabel}</span>}
+                      <span>{result.summary.extrusionMoves.toLocaleString()} extrusion moves</span>
+                      <span>{result.summary.zLevels.toLocaleString()} Z levels</span>
+                      <span>{result.sizeKb} KB G-code</span>
+                      {result.postProcessReport && <span>{result.postProcessReport}</span>}
                     </div>
-                  ))}
-                </>
-              )}
-              <div className="transform-heading"><strong>Rotate model</strong><button className="subtle-btn" onClick={() => { setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false); }}>Reset</button></div>
-              {([["X", rotationX, setRotationX], ["Y", rotationY, setRotationY], ["Z", rotationZ, setRotationZ]] as const).map(([axis, value, setter]) => (
-                <div className="rotation-row" key={axis}>
-                  <span>{axis}</span>
-                  <button onClick={() => setter((value - 90 + 360) % 360)} aria-label={"Rotate " + axis + " minus 90 degrees"}>−90°</button>
-                  <b>{value}°</b>
-                  <button onClick={() => setter((value + 90) % 360)} aria-label={"Rotate " + axis + " plus 90 degrees"}>+90°</button>
+                  ) : result.state === "failed" ? <p>{result.error}</p> : null}
+                  {result.state === "done" && result.gcode && (
+                    <button className="comparison-view-btn" onClick={() => viewComparisonPreview(result)}>View this toolpath</button>
+                  )}
+                  {result.gcodeUrl && <a href={result.gcodeUrl} download={result.label.toLowerCase().includes("planar") ? "comparison-planar.gcode" : "comparison-selected.gcode"}>Download G-code</a>}
                 </div>
               ))}
-              <button className={autoOrient ? "auto-orient-btn active" : "auto-orient-btn"} onClick={() => {
-                setAutoOrient((current) => !current);
-                setNotice(autoOrient ? "Automatic orientation disabled." : "Auto orient will score mesh-face orientations for support area, bed contact, height, and build-plate fit.");
-              }}>
-                <Sparkles size={14} /> {autoOrient ? "Auto orient enabled" : "Auto orient · minimize height"}
-              </button>
-              <button className="transform-reset-btn" onClick={() => {
-                setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
-                setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
-                setNotice("All model transforms reset.");
-              }}>Reset all transforms</button>
-              <div className="transform-heading"><strong>Exact rotation</strong><span>degrees</span></div>
-              <div className="exact-rotation-grid">
-                {([["X", rotationX, setRotationX], ["Y", rotationY, setRotationY], ["Z", rotationZ, setRotationZ]] as const).map(([axis, value, setter]) => (
-                  <label key={axis}>{axis}<input type="number" min="-180" max="180" step="1" value={value} onChange={(event) => setter(Number(event.target.value) || 0)} /></label>
-                ))}
-              </div>
-              <p className="transform-note">Transforms are baked into the STL. Auto-orient estimates overhang/support area, bed contact, height, and fit on the 220 × 220 mm build plate.</p>
+              {comparisonResults.length < 2 && <div className="comparison-pending">Next comparison run is queued…</div>}
             </section>
           )}
-          <div className="section-title settings-title"><span>PLATE SETUP</span><span className="mode-tag">AD5M</span></div>
-          <div className="range-field"><div><span>Copies · auto-arranged</span><b>{copies}</b></div>
-            <input type="range" min="1" max="9" step="1" value={copies} onChange={(event) => setCopies(Number(event.target.value))} />
-          </div>
-          <div className="range-field"><div><span>Copy spacing</span><b>{copySpacing} mm</b></div>
-            <input type="range" min="2" max="20" step="1" value={copySpacing} onChange={(event) => setCopySpacing(Number(event.target.value))} />
-          </div>
-          <p className="transform-note">Copies are arranged in a centred grid and checked against the 220 × 220 mm build plate before slicing.</p>
-          <div className="section-title settings-title"><span>PRINT SETTINGS</span><button className="subtle-btn"><SlidersHorizontal size={14} /></button></div>
-          <label className="field-label">Printer profile
-            <select value="ad5m" disabled>
-              <option value="ad5m">Flashforge Adventurer 5M · 0.4 mm nozzle</option>
+
+        </div>
+        <aside className="right-panel" ref={inspector} aria-label="Print configuration">
+          <div className="inspector-title"><span className="settings-icon"><SlidersHorizontal size={18}/></span><h2>Print setup</h2></div>
+          <div className="profile-summary"><div className="machine-icon"><Printer size={24} strokeWidth={1.6} /></div><div><strong>Adventurer 5M</strong><span>0.4 mm nozzle · Single extruder</span></div></div>
+          <div className="section-tabs" aria-label="Print setup sections">{(["process","model","filament"] as const).map(key => <button key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{key === "process" ? "Process" : key === "model" ? "Model" : "Filament"}</button>)}</div>
+          <fieldset className="setting-fields" disabled={busy || loadingSample !== null}>
+          {section === "process" && <>
+          <label className="field-label">Slicing mode
+            <select aria-label="Slicing mode" value={nonplanarMode} onChange={(event) => {
+              const mode = event.target.value;
+              setNonplanarMode(mode);
+              if (mode !== "off") { setSupportPaintMode("off"); setNonplanarWave("off"); }
+              if (localPancake && mode !== "off") setCopies(1);
+              if (mode === "conical" || mode === "slant") { setSupportMode("off"); setCopies(1); }
+              if (mode !== "off" && interlockingPerimeters) {
+                setInterlockingPerimeters(false);
+                setNotice("Brick Layers was turned off because the experimental post-processor currently supports flat planar slicing only.");
+              }
+              if (mode !== "off" && material !== "PLA" && material !== "PETG") setMaterial("PLA");
+            }}>
+              <option value="off">Planar · flat layers</option>
+              <option value="auto" disabled={!pancakeReady}>Auto · choose suitable curved mode</option>
+
+              <option value="nonplanar_top" disabled={!pancakeReady}>Curved tops</option>
+              <option value="smooth_morph" disabled={!pancakeReady}>Smooth morph · domes and lids</option>
+              <option value="slant">Slant · Pancake field</option>
+              <option value="conformal_layers" disabled={!pancakeReady}>Conformal layers · experimental</option>
             </select>
           </label>
-          <div className="profile-warning">
-            <TriangleAlert size={15} />
-            <span>Both planar and non-planar slicing use the bundled Adventurer 5M 0.4 mm machine and PLA/PETG presets. The non-planar print-head envelope is uncalibrated, so its collision check is an estimate rather than proof of physical clearance.</span>
-          </div>
-          <label className="field-label">Material
+          {!pancakeReady && <p className="setting-note">Slant runs in your browser. <button className="text-button" onClick={() => setPage("printer")}>Pair a local PancakeSlicer engine</button> for curved tops and smooth morph.</p>}
+          {nonplanarMode !== "off" && (
+            <>
+              {nonplanarMode === "conical" && <label className="range-field"><div><span>Cone angle</span><b>{conicalAngle}°</b></div><input type="range" min="1" max="5" step="1" value={conicalAngle} onChange={event => setConicalAngle(Number(event.target.value))}/></label>}
+              {!nativeMode && <label className="field-label">Curved surface angle limit
+                <div className="range-field"><div><span>Maximum slope the head may follow</span><b>{curvedMaxAngle}°</b></div>
+                  <input type="range" min="5" max="45" step="1" value={curvedMaxAngle} onChange={(event) => setCurvedMaxAngle(Number(event.target.value))} />
+                </div>
+              </label>}
+              {(nonplanarMode === "nonplanar_top" || nonplanarMode === "smooth_morph" || nonplanarMode === "conformal_layers") && (
+                <>
+                  <div className="range-field"><div><span>Curved top layers</span><b>{curvedTopLayers}</b></div>
+                    <input type="range" min="1" max="8" step="1" value={curvedTopLayers} onChange={(event) => setCurvedTopLayers(Number(event.target.value))} />
+                  </div>
+                  <div className="range-field"><div><span>Curved top shells</span><b>{curvedTopShells}</b></div>
+                    <input type="range" min="0" max="8" step="1" value={curvedTopShells} onChange={(event) => setCurvedTopShells(Number(event.target.value))} />
+                  </div>
+                  <div className="range-field"><div><span>Curved bottom shells</span><b>{curvedBottomShells}</b></div>
+                    <input type="range" min="0" max="6" step="1" value={curvedBottomShells} onChange={(event) => setCurvedBottomShells(Number(event.target.value))} />
+                  </div>
+                </>
+              )}
+              {nonplanarMode === "slant" && (
+                <>
+                  <div className="range-field"><div><span>Slant angle</span><b>{slantAngle}°</b></div>
+                    <input type="range" min="1" max="45" step="1" value={slantAngle} onChange={(event) => setSlantAngle(Number(event.target.value))} />
+                  </div>
+                  <label className="field-label">Slant direction
+                    <select value={slantDirection} onChange={(event) => setSlantDirection(Number(event.target.value))}>
+                      <option value={-1}>Auto · choose best direction</option>
+                      <option value={0}>0° · +X</option><option value={45}>45°</option><option value={90}>90° · +Y</option><option value={135}>135°</option><option value={180}>180° · −X</option><option value={225}>225°</option><option value={270}>270° · −Y</option><option value={315}>315°</option>
+                    </select>
+                  </label>
+                </>
+              )}
+              {!nativeMode && <label className="field-label">Non-planar wave overlay
+                <select value={nonplanarWave} onChange={(event) => setNonplanarWave(event.target.value)}>
+                  <option value="off">Off</option><option value="top">Top shells</option><option value="whole">Whole object</option><option value="infill">Sparse infill</option>
+                </select>
+              </label>}
+              {!nativeMode && nonplanarWave !== "off" && (
+                <>
+                  <label className="field-label">Wave shape
+                    <select value={wavePattern} onChange={(event) => setWavePattern(event.target.value)}>
+                      <option value="waves">Directional waves</option><option value="ripple">Ripple</option><option value="crosshatch">Crosshatch</option>
+                    </select>
+                  </label>
+                  <div className="range-field"><div><span>Wave amplitude</span><b>{waveAmplitude.toFixed(1)} mm</b></div>
+                    <input type="range" min="0.1" max="2" step="0.1" value={waveAmplitude} onChange={(event) => setWaveAmplitude(Number(event.target.value))} />
+                  </div>
+                  <div className="range-field"><div><span>Wave wavelength</span><b>{waveWavelength} mm</b></div>
+                    <input type="range" min="5" max="100" step="1" value={waveWavelength} onChange={(event) => setWaveWavelength(Number(event.target.value))} />
+                  </div>
+                  {wavePattern === "waves" && (
+                    <div className="range-field"><div><span>Wave direction</span><b>{waveDirection}°</b></div>
+                      <input type="range" min="0" max="360" step="5" value={waveDirection} onChange={(event) => setWaveDirection(Number(event.target.value))} />
+                    </div>
+                  )}
+                </>
+              )}
+              <label className="field-label">Head-clearance policy
+                <select value={collisionCheck} onChange={(event) => setCollisionCheck(event.target.value)}>
+                  <option value="block">{nativeMode ? "Block experimental export" : "Block export on detected collisions"}</option>
+                  <option value="warn">Allow experimental output · review only</option>
+                </select>
+              </label>
+            </>
+          )}
+          {nativeMode && <p className="setting-note">This field uses three-axis motion. Head clearance has not been calibrated on a physical 5M. Export is for toolpath review.</p>}
+          <div className="paired-fields">          <label className="field-label">Material
             <select value={material} onChange={(event) => setMaterial(event.target.value)}>
-              <option>PLA</option><option>PETG</option><option disabled>ABS · profile not included</option><option disabled>TPU · profile not included</option>
+              <option>PLA</option><option>PETG</option>
             </select>
           </label>
           <label className="field-label">Quality
@@ -1067,16 +1100,14 @@ export default function App() {
               <option>Draft</option><option>Standard</option><option>Fine</option>
             </select>
           </label>
+          </div>
           <div className="range-field"><div><span>Layer height</span><b>{layerHeight.toFixed(2)} mm</b></div>
             <input type="range" min="0.08" max="0.28" step="0.01" value={Math.min(layerHeight, 0.28)} onChange={(event) => setLayerHeight(Number(event.target.value))} />
-          </div>
-          <div className="range-field"><div><span>Nozzle diameter</span><b>0.4 mm · AD5M profile</b></div>
-            <input type="range" min="0.4" max="0.4" step="0.1" value={0.4} disabled />
           </div>
           <div className="range-field"><div><span>Infill density</span><b>{infill}%</b></div>
             <input type="range" min="0" max="100" step="1" value={infill} onChange={(event) => setInfill(Number(event.target.value))} />
           </div>
-          <div className="section-title settings-title"><span>STRENGTH & SUPPORTS</span></div>
+          <details className="control-group"><summary><Layers3 size={16}/>Walls &amp; infill<ChevronDown size={15}/></summary><div>
           <div className="range-field"><div><span>Wall loops</span><b>{wallLoops}</b></div>
             <input type="range" min="1" max="6" step="1" value={wallLoops} onChange={(event) => setWallLoops(Number(event.target.value))} />
           </div>
@@ -1091,8 +1122,17 @@ export default function App() {
               <option value="gyroid">Gyroid</option><option value="grid">Grid</option><option value="honeycomb">Honeycomb</option><option value="rectilinear">Rectilinear</option>
             </select>
           </label>
+          <label className="brick-toggle">
+            <input type="checkbox" checked={interlockingPerimeters} disabled={nonplanarMode !== "off"} onChange={(event) => setInterlockingPerimeters(event.target.checked)} />
+            <span><strong>Interlocking Perimeters (Brick Layers)</strong><small>{nonplanarMode === "off" ? "Staggers the inner wall stack half a layer above the outer wall." : "Available with flat planar slicing only."}</small></span>
+          </label>
+          {interlockingPerimeters && (
+            <div className="experimental-note brick-note"><TriangleAlert size={15} /><span>Experimental G-code post-processing. Bottom and top layers stay normal; extra Z clearance is added to travel moves on affected layers. Inspect the exported file before printing.</span></div>
+          )}
+</div></details>
+          <details className="control-group"><summary><SlidersHorizontal size={16}/>Supports &amp; adhesion<ChevronDown size={15}/></summary><div>
           <label className="field-label">Support material
-            <select value={supportMode} onChange={(event) => setSupportMode(event.target.value)}>
+            <select disabled={nativeMode} value={supportMode} onChange={(event) => setSupportMode(event.target.value)}>
               <option value="off">Off</option><option value="buildplate">Touching build plate</option><option value="everywhere">Everywhere</option>
             </select>
           </label>
@@ -1144,27 +1184,84 @@ export default function App() {
               <option value="aligned">Aligned</option><option value="nearest">Nearest</option><option value="back">Back</option><option value="random">Random</option>
             </select>
           </label>
-          <div className="section-title settings-title"><span>ADVANCED WALLS</span><span className="mode-tag">EXPERIMENTAL</span></div>
-          <label className="brick-toggle">
-            <input type="checkbox" checked={interlockingPerimeters} disabled={nonplanarMode !== "off"} onChange={(event) => setInterlockingPerimeters(event.target.checked)} />
-            <span><strong>Interlocking Perimeters (Brick Layers)</strong><small>{nonplanarMode === "off" ? "Offsets alternating inner walls by half a layer height." : "Available with flat planar slicing only."}</small></span>
-          </label>
-          {interlockingPerimeters && (
-            <div className="experimental-note brick-note"><TriangleAlert size={15} /><span>Experimental G-code post-processing. Bottom and top layers stay normal; extra Z clearance is added to travel moves on affected layers. Inspect the exported file before printing.</span></div>
+</div></details>
+          </>}
+          {section === "model" && <>
+          {model && (
+            <section className="transform-panel">
+              <div className="transform-heading"><strong>Scale model</strong><span>{uniformScale ? scaleUniform + "%" : "Independent axes"}</span></div>
+              <label className="field-label transform-check"><input type="checkbox" checked={uniformScale} onChange={(event) => { const locked = event.target.checked; setUniformScale(locked); if (locked) { setScaleUniform(scaleX); setScaleY(scaleX); setScaleZ(scaleX); } }} /> Keep proportions locked</label>
+              {uniformScale ? (
+                <div className="range-field"><div><span>Uniform scale</span><b>{scaleUniform}%</b></div>
+                  <input type="range" min="10" max="300" step="1" value={scaleUniform} onChange={(event) => {
+                    const value = Number(event.target.value);
+                    setScaleUniform(value); setScaleX(value); setScaleY(value); setScaleZ(value);
+                  }} />
+                </div>
+              ) : (
+                <>
+                  {([["X", scaleX, setScaleX], ["Y", scaleY, setScaleY], ["Z", scaleZ, setScaleZ]] as const).map(([axis, value, setter]) => (
+                    <div className="range-field" key={axis}><div><span>{axis} scale</span><b>{value}%</b></div>
+                      <input type="range" min="10" max="300" step="1" value={value} onChange={(event) => setter(Number(event.target.value))} />
+                    </div>
+                  ))}
+                </>
+              )}
+              <div className="transform-heading"><strong>Rotate model</strong><button className="subtle-btn" onClick={() => { setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false); }}>Reset</button></div>
+              {([["X", rotationX, setRotationX], ["Y", rotationY, setRotationY], ["Z", rotationZ, setRotationZ]] as const).map(([axis, value, setter]) => (
+                <div className="rotation-row" key={axis}>
+                  <span>{axis}</span>
+                  <button onClick={() => setter((value - 90 + 360) % 360)} aria-label={"Rotate " + axis + " minus 90 degrees"}>−90°</button>
+                  <b>{value}°</b>
+                  <button onClick={() => setter((value + 90) % 360)} aria-label={"Rotate " + axis + " plus 90 degrees"}>+90°</button>
+                </div>
+              ))}
+              <button className={autoOrient ? "auto-orient-btn active" : "auto-orient-btn"} onClick={() => {
+                setAutoOrient((current) => !current);
+                setNotice(autoOrient ? "Automatic orientation disabled." : "Auto orient will score mesh-face orientations for support area, bed contact, height, and build-plate fit.");
+              }}>
+                <Sparkles size={14} /> {autoOrient ? "Auto orient enabled" : "Auto orient · minimize height"}
+              </button>
+              <button className="transform-reset-btn" onClick={() => {
+                setScaleUniform(100); setScaleX(100); setScaleY(100); setScaleZ(100);
+                setRotationX(0); setRotationY(0); setRotationZ(0); setAutoOrient(false);
+                setNotice("All model transforms reset.");
+              }}>Reset all transforms</button>
+              <div className="transform-heading"><strong>Exact rotation</strong><span>degrees</span></div>
+              <div className="exact-rotation-grid">
+                {([["X", rotationX, setRotationX], ["Y", rotationY, setRotationY], ["Z", rotationZ, setRotationZ]] as const).map(([axis, value, setter]) => (
+                  <label key={axis}>{axis}<input type="number" min="-180" max="360" step="1" value={value} onChange={(event) => setter(Number(event.target.value) || 0)} /></label>
+                ))}
+              </div>
+              <p className="transform-note">Transforms are baked into the STL. Auto-orient estimates overhang/support area, bed contact, height, and fit on the 220 × 220 mm build plate.</p>
+            </section>
           )}
-          <div className="section-title settings-title"><span>ADVENTURER 5M MULTI-COLOR</span><Palette size={15} /></div>
-          <div className="experimental-note">
-            <Palette size={15} />
-            <span>The 5M is single-extruder. Each selected layer adds an M25 pause to the same G-code job. Change filament from the printer screen, then resume. Separate runnable “resume” files are intentionally not generated because a new job can reset or home the machine.</span>
+{!model && <p className="setting-note">Import a model to scale or rotate it.</p>}          <div className="range-field"><div><span>Copies · auto-arranged</span><b>{copies}</b></div>
+            <input disabled={nativeMode || useLocalEngine} type="range" min="1" max="9" step="1" value={copies} onChange={(event) => setCopies(Number(event.target.value))} />
           </div>
+          <div className="range-field"><div><span>Copy spacing</span><b>{copySpacing} mm</b></div>
+            <input type="range" min="2" max="20" step="1" value={copySpacing} onChange={(event) => setCopySpacing(Number(event.target.value))} />
+          </div>
+          <p className="transform-note">Copies are arranged in a centred grid and checked against the 220 × 220 mm build plate before slicing.</p>
+</>}
+          {section === "filament" && <>
+          <label className="field-label">Material
+            <select value={material} onChange={(event) => setMaterial(event.target.value)}>
+              <option>PLA</option><option>PETG</option>
+            </select>
+          </label>
+<div className="group-heading"><Palette size={17}/><h3>Spool changes</h3></div><p className="setting-note">Schedule a pause before a layer. Swap the spool at the printer, then resume with the new filament.</p>
+
+          <fieldset className="swap-fields">
           <div className="color-change-editor">
             <label>Pause at layer
-              <input type="number" min="2" max="10000" value={newColorLayer} onChange={(event) => setNewColorLayer(Math.max(2, Number(event.target.value) || 2))} />
+              <input type="number" min="2" max="10000" value={newColorLayer} onChange={(event) => setNewColorLayer(Number(event.target.value))} />
             </label>
             <label>Next color
               <input type="text" maxLength={32} value={newColorName} onChange={(event) => setNewColorName(event.target.value)} />
             </label>
             <button className="color-add-btn" onClick={() => {
+              if (!Number.isInteger(newColorLayer) || newColorLayer < 2 || newColorLayer > 10000) { setNotice("Choose a whole layer between 2 and 10,000."); return; }
               if (colorChanges.some((item) => item.layer === newColorLayer)) {
                 setNotice("There is already a filament change at that layer.");
                 return;
@@ -1189,168 +1286,45 @@ export default function App() {
             const link = document.createElement("a"); link.href = url; link.download = "adventurer-5m-color-change-plan.csv"; link.click();
             window.setTimeout(() => URL.revokeObjectURL(url), 1500);
           }}>Download color-change schedule (.csv)</button>}
-          <div className="section-title settings-title"><span>NON-PLANAR SLICING</span><span className="mode-tag">PANCAKE</span></div>
-          <label className="field-label">Slicing mode
-            <select value={nonplanarMode} onChange={(event) => {
-              const mode = event.target.value;
-              setNonplanarMode(mode);
-              if (mode !== "off" && interlockingPerimeters) {
-                setInterlockingPerimeters(false);
-                setNotice("Brick Layers was turned off because the experimental post-processor currently supports flat planar slicing only.");
-              }
-              if (mode !== "off" && colorChanges.length) {
-                setColorChanges([]);
-                setNotice("Layer-based manual color changes were cleared because the AD5M color-pause workflow requires planar slicing.");
-              }
-              if (mode !== "off" && material !== "PLA" && material !== "PETG") setMaterial("PLA");
-            }}>
-              <option value="off">Flat layers · standard</option>
-              <option value="auto" disabled={!nonplanarEngineReady}>Auto · choose suitable curved mode</option>
-              <option value="multiplanar" disabled>Multiplanar · requires rotary axes (not available on AD5M)</option>
-              <option value="nonplanar_top" disabled={!nonplanarEngineReady}>Curved tops</option>
-              <option value="smooth_morph" disabled={!nonplanarEngineReady}>Smooth morph · domes and lids</option>
-              <option value="slant">Slant · native browser port (experimental)</option>
-              <option value="conformal_layers" disabled={!nonplanarEngineReady}>Conformal layers · experimental</option>
-            </select>
-          </label>
-          {nonplanarMode !== "off" && (
-            <>
-              <label className="field-label">Curved surface angle limit
-                <div className="range-field"><div><span>Maximum slope the head may follow</span><b>{curvedMaxAngle}°</b></div>
-                  <input type="range" min="5" max="45" step="1" value={curvedMaxAngle} onChange={(event) => setCurvedMaxAngle(Number(event.target.value))} />
-                </div>
-              </label>
-              {(nonplanarMode === "nonplanar_top" || nonplanarMode === "smooth_morph" || nonplanarMode === "conformal_layers") && (
-                <>
-                  <div className="range-field"><div><span>Curved top layers</span><b>{curvedTopLayers}</b></div>
-                    <input type="range" min="1" max="8" step="1" value={curvedTopLayers} onChange={(event) => setCurvedTopLayers(Number(event.target.value))} />
-                  </div>
-                  <div className="range-field"><div><span>Curved top shells</span><b>{curvedTopShells}</b></div>
-                    <input type="range" min="0" max="8" step="1" value={curvedTopShells} onChange={(event) => setCurvedTopShells(Number(event.target.value))} />
-                  </div>
-                  <div className="range-field"><div><span>Curved bottom shells</span><b>{curvedBottomShells}</b></div>
-                    <input type="range" min="0" max="6" step="1" value={curvedBottomShells} onChange={(event) => setCurvedBottomShells(Number(event.target.value))} />
-                  </div>
-                </>
-              )}
-              {nonplanarMode === "slant" && (
-                <>
-                  <div className="range-field"><div><span>Slant angle</span><b>{slantAngle}°</b></div>
-                    <input type="range" min="1" max="45" step="1" value={slantAngle} onChange={(event) => setSlantAngle(Number(event.target.value))} />
-                  </div>
-                  <label className="field-label">Slant direction
-                    <select value={slantDirection} onChange={(event) => setSlantDirection(Number(event.target.value))}>
-                      <option value={-1}>Auto · choose best direction</option>
-                      <option value={0}>0° · +X</option><option value={45}>45°</option><option value={90}>90° · +Y</option><option value={135}>135°</option><option value={180}>180° · −X</option><option value={225}>225°</option><option value={270}>270° · −Y</option><option value={315}>315°</option>
-                    </select>
-                  </label>
-                </>
-              )}
-              <label className="field-label">Non-planar wave overlay
-                <select value={nonplanarWave} onChange={(event) => setNonplanarWave(event.target.value)}>
-                  <option value="off">Off</option><option value="top">Top shells</option><option value="whole">Whole object</option><option value="infill">Sparse infill</option>
-                </select>
-              </label>
-              {nonplanarWave !== "off" && (
-                <>
-                  <label className="field-label">Wave shape
-                    <select value={wavePattern} onChange={(event) => setWavePattern(event.target.value)}>
-                      <option value="waves">Directional waves</option><option value="ripple">Ripple</option><option value="crosshatch">Crosshatch</option>
-                    </select>
-                  </label>
-                  <div className="range-field"><div><span>Wave amplitude</span><b>{waveAmplitude.toFixed(1)} mm</b></div>
-                    <input type="range" min="0.1" max="2" step="0.1" value={waveAmplitude} onChange={(event) => setWaveAmplitude(Number(event.target.value))} />
-                  </div>
-                  <div className="range-field"><div><span>Wave wavelength</span><b>{waveWavelength} mm</b></div>
-                    <input type="range" min="5" max="100" step="1" value={waveWavelength} onChange={(event) => setWaveWavelength(Number(event.target.value))} />
-                  </div>
-                  {wavePattern === "waves" && (
-                    <div className="range-field"><div><span>Wave direction</span><b>{waveDirection}°</b></div>
-                      <input type="range" min="0" max="360" step="5" value={waveDirection} onChange={(event) => setWaveDirection(Number(event.target.value))} />
-                    </div>
-                  )}
-                </>
-              )}
-              <label className="field-label">Head-clearance policy
-                <select value={collisionCheck} onChange={(event) => setCollisionCheck(event.target.value)}>
-                  <option value="block">{nonplanarMode === "slant" ? "Block output · collision verifier not ported" : "Block export on detected collisions"}</option>
-                  <option value="warn">Allow experimental output · review only</option>
-                </select>
-              </label>
-            </>
-          )}
-          <div className={nonplanarMode === "off" ? "nonplanar-warning" : "nonplanar-warning nonplanar-warning-active"}>
-            <TriangleAlert size={16} />
-            <div>
-              <strong>{nonplanarMode === "off" ? "Planar slicing selected" : "Experimental non-planar slicing selected"}</strong>
-              <span>{nonplanarMode === "off"
-                ? "Flat layers use the standard browser engine. Pancake modes route the job to the separate non-planar WebAssembly engine."
-                : nonplanarMode === "slant"
-                  ? "Uses a browser-native translation of Pancake's C++ SlantField: the STL is warped into field coordinates, sliced by the existing Orca engine, then G-code Z is inversely mapped. The AD5M head snapshot is UNCALIBRATED and the full Pancake collision-repair verifier is not ported. Output stays blocked unless you explicitly choose Warn; then it is for code review and preview only, not printing."
-                  : "Uses Pancake's non-planar WebAssembly engine with the AD5M profile and an upstream head envelope marked UNCALIBRATED. " + (collisionCheck === "block" ? "Export is blocked when the estimate detects a collision. " : "Collision warnings do not stop export. ") + "Neither setting proves physical clearance; verify the real head geometry and inspect G-code before any print."}</span>
-            </div>
+</fieldset></>}
+          </fieldset>
+          <div className="slice-actions">
+            {busy && <progress value={sliceProgress} max="100" aria-label="Slice progress"/>}
+            <button className="slice-btn" onClick={() => void slice()} disabled={!slicingEnabled}>{busy ? <LoaderCircle size={17} className="spin"/> : <Layers3 size={17}/>} {busy ? "Working…" : "Slice plate"}</button>
+            {exportFile && <a className="download-btn" download={exportFile.name} href={exportFile.url}><Download size={16}/>Download G-code <small>{Math.ceil(exportFile.size/1024).toLocaleString()} KB</small></a>}
+            {exportFile && printerPaired && !reviewRequired && collisionCheck !== "warn" && <button className="secondary-btn" disabled={sending || busy} onClick={() => void sendToPrinter()}><Upload size={16}/>{sending ? "Transferring…" : "Save file to printer"}</button>}
+            {nonplanarMode !== "off" && <button className="compare-btn" disabled={!slicingEnabled} onClick={comparePlanarAndSelected}>Compare with planar</button>}
+            {(!modeReady || reviewRequired) && <p className="setting-note">{!modeReady ? engine : "Select review-only export under head clearance to slice this field."}</p>}
           </div>
-          {tab === "preview" && previewSummary && (
-            <div className="preview-summary">
-              <strong>Toolpath data</strong>
-              <span>{previewSummary.extrusionMoves.toLocaleString()} extrusion · {previewSummary.travelMoves.toLocaleString()} travel</span>
-              <span>{previewSummary.zLevels.toLocaleString()} distinct Z levels · {previewSummary.segmentCount.toLocaleString()} total moves</span>
-            </div>
-          )}
-
-          {busy && (
-            <div className="slice-progress">
-              <div><span>SLICING</span><b>{sliceProgress}%</b></div>
-              <div className="progress-track"><span style={{ width: sliceProgress + "%" }} /></div>
-            </div>
-          )}
-          <button className="slice-btn" onClick={() => void slice()} disabled={!model || busy || ((nonplanarMode === "off" || nonplanarMode === "slant") ? !planarEngineReady : !nonplanarEngineReady)}>
-            {busy ? <LoaderCircle size={16} className="spin" /> : <Layers3 size={17} />}
-            {busy ? "Slicing…" : "Slice plate"}<span>›</span>
-          </button>
-          {tab === "preview" && previewSummary && nonplanarMode !== "off" && (
-            <button className="compare-btn" onClick={comparePlanarAndSelected} disabled={!model || busy || !planarEngineReady || (nonplanarMode !== "slant" && !nonplanarEngineReady)}>
-              <Sparkles size={15} /> Compare planar vs selected mode
-            </button>
-          )}
-          {comparisonResults.length > 0 && (
-            <section className="comparison-results" aria-live="polite">
-              <div className="comparison-heading"><strong>Slice comparison</strong><span>{comparisonResults.length}/2 runs</span></div>
-              {comparisonResults.map((result) => (
-                <div className="comparison-row" key={result.label}>
-                  <div className="comparison-row-top">
-                    <strong>{result.label}</strong>
-                    <span className={result.state === "done" ? "comparison-ok" : "comparison-failed"}>{result.state === "done" ? "Complete" : "Unavailable"}</span>
-                  </div>
-                  {result.state === "done" && result.summary ? (
-                    <div className="comparison-metrics">
-                      {result.timeLabel && <span>Time: {result.timeLabel}</span>}
-                      {result.filamentLabel && <span>Filament: {result.filamentLabel}</span>}
-                      <span>{result.summary.extrusionMoves.toLocaleString()} extrusion moves</span>
-                      <span>{result.summary.zLevels.toLocaleString()} Z levels</span>
-                      <span>{result.sizeKb} KB G-code</span>
-                      {result.postProcessReport && <span>{result.postProcessReport}</span>}
-                    </div>
-                  ) : result.state === "failed" ? <p>{result.error}</p> : null}
-                  {result.state === "done" && result.gcode && (
-                    <button className="comparison-view-btn" onClick={() => viewComparisonPreview(result)}>View this toolpath</button>
-                  )}
-                  {result.gcodeUrl && <a href={result.gcodeUrl} download={result.label.toLowerCase().includes("planar") ? "comparison-planar.gcode" : "comparison-selected.gcode"}>Download G-code</a>}
-                </div>
-              ))}
-              {comparisonResults.length < 2 && <div className="comparison-pending">Next comparison run is queued…</div>}
-            </section>
-          )}
-          <div className="panel-foot"><ShieldCheck size={13} /> Model data is processed in this browser · <a href={import.meta.env.BASE_URL + "wasm/orca/NOTICE.md"} target="_blank" rel="noreferrer">engine notices</a></div>
         </aside>
-      </div>
-      <div className="toast">
-        <span className="toast-icon">{notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("error") ? <TriangleAlert size={15} /> : busy ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}</span>
-        {notice}
-      </div>
+        </div>
+        {notice && <div className="feedback" role="status"><Cpu size={16}/><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss message"><X size={14}/></button></div>}
+        <footer className="page-footer"><span><Cpu size={14}/> {useLocalEngine ? "Local PancakeSlicer engine" : "Browser-local processing"}</span><a href={import.meta.env.BASE_URL+"wasm/orca/NOTICE.md"} target="_blank" rel="noreferrer">Engine notices</a></footer>
+      </main>
+      <dialog ref={samplesDialog} className="sample-dialog" onClick={event => { if (event.target === event.currentTarget) samplesDialog.current?.close(); }}>
+        <div className="dialog-body"><div className="dialog-title"><div><Library size={19}/><h2>Sample library</h2></div><button className="icon-btn" aria-label="Close sample library" onClick={() => samplesDialog.current?.close()}><X size={18}/></button></div>
+                  <div className="sample-grid">
+                    {SAMPLE_MODELS.map((sample) => (
+                      <div className="sample-card" key={sample.id}>
+                        <button className="sample-card-main" onClick={() => void loadSample(sample)} disabled={busy || loadingSample !== null}>
+                          <img src={import.meta.env.BASE_URL + "samples/" + sample.preview} alt="" />
+                          <span className="sample-card-copy"><strong>{sample.name}</strong><small>{loadingSample === sample.id ? "Loading…" : sample.description}</small></span>
+                        </button>
+                        {sample.slopes.length > 0 && (
+                          <label className="sample-slope">Slope
+                            <select value={sampleSlopes[sample.id] ?? sample.slopes[0]} onChange={(event) => setSampleSlopes((current) => ({ ...current, [sample.id]: Number(event.target.value) }))}>
+                              {sample.slopes.map((slope) => <option key={slope} value={slope}>{slope}°</option>)}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                <button className="demo-sample" disabled={busy || !!loadingSample} onClick={() => { useModel(makeFlutedVase(), "Fluted vase.stl"); setNotice(""); }}><Box size={17}/> Load fluted vase</button></div>
+      </dialog>
       <input ref={fileInput} type="file" accept=".stl,.obj,model/stl,model/obj" aria-label="Choose an STL or OBJ model" hidden onChange={(event) => {
         const file = event.target.files?.[0];
-        if (file) void importFile(file);
+        if (file && !loadingSample) void importFile(file);
         event.currentTarget.value = "";
       }} />
     </div>

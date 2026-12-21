@@ -3,6 +3,7 @@
  */
 const ENGINE_DIRS = { orca: "wasm/orca/", pancake: "wasm/pancake/" };
 importScripts(
+  new URL("ad5m-toolpath.js", self.location.href).href,
   new URL("nonplanar-slant.js", self.location.href).href,
   new URL("gcode-interlocking.js", self.location.href).href,
   new URL("gcode-multicolor.js", self.location.href).href
@@ -12,6 +13,25 @@ let slicing = false;
 
 function send(message, transfer) {
   self.postMessage(message, transfer || []);
+}
+
+async function artifactExists(url) {
+  try {
+    const probe = await fetch(url, {method: "HEAD"});
+    return probe.ok && !(probe.headers.get("content-type") || "").includes("text/html");
+  } catch { return false; }
+}
+
+const enginePaths = new Map();
+async function findEngine(kind) {
+  if (enginePaths.has(kind)) return enginePaths.get(kind);
+  const base = new URL(ENGINE_DIRS[kind], self.location.href).href;
+  if (!await artifactExists(base + "slicer-mt.js")) return null;
+  for (const name of ["slicer-mt.wasm.gz", "slicer-mt.wasm"]) {
+    const url = base + name;
+    if (await artifactExists(url)) { enginePaths.set(kind, url); return url; }
+  }
+  return null;
 }
 
 function loadEngine(engineKind = "orca") {
@@ -25,16 +45,19 @@ function loadEngine(engineKind = "orca") {
   if (!enginePromises[engineKind]) {
     const engineBase = new URL(directory, self.location.href).href;
     const engineScript = engineBase + "slicer-mt.js";
-    const engineWasm = engineBase + "slicer-mt.wasm";
+
     enginePromises[engineKind] = (async () => {
-      const [scriptCheck, wasmCheck] = await Promise.all([
-        fetch(engineScript, { method: "HEAD", cache: "no-store" }),
-        fetch(engineWasm, { method: "HEAD", cache: "no-store" })
-      ]);
-      if (!scriptCheck.ok || !wasmCheck.ok) {
-        throw new Error(engineKind === "pancake"
-          ? "The Pancake non-planar WebAssembly engine is not deployed yet. Flat slicing remains available."
-          : "The standard OrcaSlicer WebAssembly engine files could not be found.");
+      const engineWasm = await findEngine(engineKind);
+      if (!engineWasm) throw new Error("The selected slicing engine is unavailable on this host.");
+      let wasmBinary;
+      if (engineWasm.endsWith(".gz")) {
+        const response = await fetch(engineWasm);
+        if (!response.ok) throw new Error("The slicing engine download failed.");
+        // Some hosts transparently decompress .gz assets.
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        wasmBinary = bytes[0] === 0x1f && bytes[1] === 0x8b
+          ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
+          : bytes;
       }
       self.importScripts(engineScript);
       const api = self.OneSlicerEngine;
@@ -43,6 +66,8 @@ function loadEngine(engineKind = "orca") {
       }
       return api.createEngine({
         runtime: {
+          wasmBinary,
+          mainScriptUrlOrBlob: engineScript,
           locateFile: (path) => path.endsWith(".wasm") ? engineWasm : engineBase + path
         }
       });
@@ -91,7 +116,7 @@ function getStlBounds(bytes) {
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   const includeVertex = (x, y, z) => {
-    if (![x, y, z].every(Number.isFinite)) return;
+    if (![x, y, z].every(Number.isFinite)) throw new Error("The mesh contains a non-finite vertex.");
     minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
     maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); maxZ = Math.max(maxZ, z);
   };
@@ -155,6 +180,29 @@ function createSupportBrushStl() {
   return output;
 }
 
+function finishGcode(gcode, settings) {
+  const reports = [];
+  if (settings.interlockingPerimeters) {
+    const result = self.PancakeBrickLayers.processGcode(gcode, settings);
+    if (!result.ok || !result.modified) throw new Error(result.reason || "No interlocking paths were generated.");
+    gcode = result.gcode;
+    reports.push(result.report);
+  }
+  if (settings.colorChanges?.length) {
+    const result = self.PancakeManualColors.insertPauses(gcode, settings.colorChanges);
+    if (!result.ok || !result.modified) throw new Error(result.reason || "No spool-change pauses were generated.");
+    gcode = result.gcode;
+    reports.push(result.report);
+  }
+  return { gcode, report: reports.join(" ") };
+}
+
+function sendResult(message, text, postProcessReport, statistics = {}) {
+  const stem = String(message.fileName || "plate").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_ .-]/g, "_");
+  const gcode = new TextEncoder().encode(text).buffer;
+  send({ type: "slice-result", fileName: stem + ".gcode", gcode, bedOriginX: 0, bedOriginY: 0, statistics, postProcessReport }, [gcode]);
+}
+
 async function sliceModel(message) {
   if (slicing) throw new Error("A slice is already running.");
   slicing = true;
@@ -167,12 +215,28 @@ async function sliceModel(message) {
     if (settings.interlockingPerimeters && isNonplanar) {
       throw new Error("Brick Layers currently supports flat planar G-code only. Switch to Flat layers before enabling it.");
     }
-    if (Array.isArray(settings.colorChanges) && settings.colorChanges.length && isNonplanar) {
-      throw new Error("Adventurer 5M manual color changes currently support planar layer markers only. Switch to Flat layers.");
-    }
     const supportPaint = Array.isArray(settings.supportPaint) ? settings.supportPaint : [];
     if (supportPaint.length && isNonplanar) {
       throw new Error("Painted supports currently use OrcaSlicer modifier volumes and require Flat layers.");
+    }
+    if (message.localKey) {
+      send({ type: "slice-stage", message: "Slicing on your local PancakeSlicer engine…" });
+      // The authenticated bridge serves the same origin as this worker.
+      const response = await fetch(new URL("/api/native-slice", self.location.href), {
+        method: "POST", redirect: "error", cache: "no-store",
+        headers: { Authorization: "Bearer " + message.localKey, "Content-Type": "application/octet-stream",
+          "X-Slice-Settings": JSON.stringify({...settings, colorChanges: []}) },
+        body: message.model
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "The local slicing engine is unavailable.");
+      }
+      let text = await response.text();
+      let report = response.headers.get("X-Slice-Report") || "Local PancakeSlicer";
+      const result = finishGcode(text, settings);
+      sendResult(message, result.gcode, [report, result.report].filter(Boolean).join(". "));
+      return;
     }
     if (usesNativeSlant) {
       if (settings.collisionCheck !== "warn") {
@@ -213,24 +277,28 @@ async function sliceModel(message) {
       bed_size_y: 220,
       printable_height: 220,
       nozzle_diameter: ["0.4"],
+      printable_area: ["0x0", "220x0", "220x220", "0x220"],
+      machine_start_gcode: profile.printer.settings.machine_start_gcode + "\n; AD5M_MODEL_BEGIN",
+      machine_end_gcode: "; AD5M_MODEL_END\n" + profile.printer.settings.machine_end_gcode,
       layer_height: activeLayerHeight,
       initial_layer_print_height: activeLayerHeight,
       sparse_infill_density: String(settings.infill ?? 15) + "%",
       wall_loops: Number(settings.wallLoops ?? 2),
-      top_solid_layers: Number(settings.topLayers ?? 4),
-      bottom_solid_layers: Number(settings.bottomLayers ?? 4),
-      fill_pattern: String(settings.infillPattern || "gyroid"),
-      support_material: settings.supportMode !== "off" || supportPaint.some((mark) => mark.role === "support-enforcer"),
+      top_shell_layers: Number(settings.topLayers ?? 4),
+      bottom_shell_layers: Number(settings.bottomLayers ?? 4),
+      sparse_infill_pattern: String(settings.infillPattern || "gyroid"),
+      enable_support: settings.supportMode !== "off" || supportPaint.some((mark) => mark.role === "support-enforcer"),
       support_material_auto: settings.supportMode !== "off" && !supportPaint.some((mark) => mark.role === "support-enforcer"),
-      support_material_buildplate_only: settings.supportMode === "buildplate",
+      support_on_build_plate_only: settings.supportMode === "buildplate",
       support_type: supportPaint.some((mark) => mark.role === "support-enforcer")
         ? "normal(manual)"
         : String(settings.supportStyle || profile.process.settings.support_type || "normal(auto)"),
       support_threshold_angle: Number(settings.supportThresholdAngle ?? 30),
       support_base_pattern_spacing: Number(settings.supportSpacing ?? 2.5),
       seam_position: String(settings.seamPosition || profile.process.settings.seam_position || "aligned"),
+      brim_type: Number(settings.brimWidth ?? 0) > 0 ? "outer_only" : "no_brim",
       brim_width: Number(settings.brimWidth ?? 0),
-      filament_type: material
+      filament_type: [material]
     };
     if (isNonplanar && !usesNativeSlant) {
       Object.assign(config, {
@@ -241,7 +309,7 @@ async function sliceModel(message) {
         layer_height: Number(settings.layerHeight || 0.2),
         initial_layer_print_height: Number(settings.layerHeight || 0.2),
         sparse_infill_density: String(settings.infill ?? 15) + "%",
-        filament_type: settings.material,
+        filament_type: [material],
         nonplanar_mode: nonplanarMode,
         nonplanar_top_shells: Number(settings.curvedTopShells ?? 3),
         nonplanar_bottom_shells: Number(settings.curvedBottomShells ?? 0),
@@ -275,6 +343,7 @@ async function sliceModel(message) {
     }
 
     const bounds = getStlBounds(meshBytes);
+    if (bounds.maxZ - bounds.minZ > 220.0001) throw new Error("Model height exceeds the Adventurer 5M’s 220 mm build height.");
     const bedOrigin = 0; // AD5M printable_area is centered on the machine origin (-110..110).
     // Centre the raw mesh on the selected bed and put its lowest point at Z=0.
     // The visible Three.js model uses the same normalization.
@@ -374,8 +443,8 @@ async function sliceModel(message) {
         plateId: "plate-0",
         transform: {
           matrix: [
-            1, 0, 0, usesNativeSlant ? shiftX : offsetX + shiftX,
-            0, 1, 0, usesNativeSlant ? shiftY : offsetY + shiftY,
+            1, 0, 0, 110 + (usesNativeSlant ? shiftX : offsetX + shiftX),
+            0, 1, 0, 110 + (usesNativeSlant ? shiftY : offsetY + shiftY),
             0, 0, 1, usesNativeSlant ? 0 : offsetZ,
             0, 0, 0, 1
           ]
@@ -423,66 +492,9 @@ async function sliceModel(message) {
       }
     }
 
-    let finalBytes = bytes;
-    let postProcessReport;
-    if (usesNativeSlant) {
-      send({ type: "slice-stage", message: "Mapping Slant toolpath heights back to physical printer coordinates…" });
-      const module = self.PancakeNativeSlant;
-      if (!nativeSlant || !module || typeof module.restoreGcode !== "function") {
-        throw new Error("The native Slant inverse transform is unavailable; no G-code was exported.");
-      }
-      const restored = module.restoreGcode(new TextDecoder().decode(bytes), nativeSlant.field);
-      finalBytes = new TextEncoder().encode(restored.gcode);
-      postProcessReport = nativeSlant.report + " " + restored.report;
-    }
-    if (settings.interlockingPerimeters) {
-      send({ type: "slice-stage", message: "Applying experimental Brick Layers perimeter interlocking…" });
-      const processor = self.PancakeBrickLayers;
-      if (!processor || typeof processor.processGcode !== "function") {
-        throw new Error("The Brick Layers post-processor did not load. No G-code was exported.");
-      }
-      const processed = processor.processGcode(new TextDecoder().decode(bytes), {
-        layerHeight: Number(settings.layerHeight || 0.2),
-        nozzle: Number(settings.nozzle || 0.4),
-        bottomLayers: Number(settings.bottomLayers ?? 1),
-        topLayers: Number(settings.topLayers ?? 1)
-      });
-      if (!processed.ok || !processed.modified || typeof processed.gcode !== "string") {
-        throw new Error("Brick Layers stopped safely: " + (processed.reason || "the processor did not produce validated G-code") + " The original G-code was not exported.");
-      }
-      finalBytes = new TextEncoder().encode(processed.gcode);
-      postProcessReport = processed.report;
-    }
-
-    const colorChanges = Array.isArray(settings.colorChanges) ? settings.colorChanges : [];
-    if (colorChanges.length) {
-      send({ type: "slice-stage", message: "Adding Adventurer 5M manual filament-change pauses…" });
-      const colorProcessor = self.PancakeManualColors;
-      if (!colorProcessor || typeof colorProcessor.insertPauses !== "function") {
-        throw new Error("The manual color-change processor did not load. No G-code was exported.");
-      }
-      const colored = colorProcessor.insertPauses(new TextDecoder().decode(finalBytes), colorChanges);
-      if (!colored.ok || !colored.modified || typeof colored.gcode !== "string") {
-        throw new Error("Manual color-change setup stopped safely: " + (colored.reason || "no validated G-code was produced"));
-      }
-      finalBytes = new TextEncoder().encode(colored.gcode);
-      postProcessReport = [postProcessReport, colored.report].filter(Boolean).join(" ");
-    }
-
-    const safeName = String(message.fileName || "model")
-      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
-      .replace(/\.[^.]+$/, "");
-    const gcode = new Uint8Array(finalBytes.byteLength);
-    gcode.set(finalBytes);
-    send({
-      type: "slice-result",
-      fileName: safeName + ".gcode",
-      gcode: gcode.buffer,
-      bedOriginX: bedOrigin,
-      bedOriginY: bedOrigin,
-      statistics: plate.statistics || {},
-      postProcessReport
-    }, [gcode.buffer]);
+    const mapped = self.Ad5mToolpath.mapToolpath(new TextDecoder().decode(bytes), nativeSlant?.field, activeLayerHeight);
+    const resultGcode = finishGcode(mapped, settings);
+    sendResult(message, resultGcode.gcode, [nativeSlant?.report, resultGcode.report].filter(Boolean).join(" "), plate.statistics);
   } finally {
     if (session && typeof session.dispose === "function") {
       try { await session.dispose(); } catch (_) {}
@@ -498,31 +510,20 @@ self.onmessage = async (event) => {
     let planarReady = false;
     let nonplanarReady = false;
     if (isolated) {
-      const probe = async (kind) => {
-        const base = new URL(ENGINE_DIRS[kind], self.location.href);
-        const files = await Promise.all(["slicer-mt.js", "slicer-mt.wasm"].map(async (file) => {
-          try {
-            const response = await fetch(new URL(file, base), { method: "HEAD", cache: "no-store" });
-            return response.ok;
-          } catch (_) {
-            return false;
-          }
-        }));
-        return files.every(Boolean);
-      };
-      [planarReady, nonplanarReady] = await Promise.all([probe("orca"), probe("pancake")]);
+      const paths = await Promise.all([findEngine("orca"), findEngine("pancake")]);
+      [planarReady, nonplanarReady] = paths.map(Boolean);
     }
     send({
       type: "engine-status",
       ready: planarReady,
       nonplanarReady,
       message: !isolated
-        ? "Waiting for browser isolation (SharedArrayBuffer)"
+        ? "Open the suite in its own HTTPS tab or on localhost for browser slicing."
         : !planarReady
           ? "OrcaSlicer WASM files are unavailable"
           : nonplanarReady
             ? "Planar and Pancake WASM engines available"
-            : "Planar WASM ready · Pancake non-planar engine not deployed yet"
+            : "Browser slicer ready · Pancake Slant available"
     });
     return;
   }
