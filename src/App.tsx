@@ -72,6 +72,11 @@ type SliceSettings = {
   topLayers: number;
   bottomLayers: number;
   infillPattern: string;
+  infillDirection: number;
+  outerSpeed: number;
+  innerSpeed: number;
+  infillSpeed: number;
+  travelSpeed: number;
   supportMode: string;
   brimWidth: number;
   interlockingPerimeters: boolean;
@@ -133,6 +138,11 @@ export default function App() {
   const [topLayers, setTopLayers] = useState(4);
   const [bottomLayers, setBottomLayers] = useState(4);
   const [infillPattern, setInfillPattern] = useState("gyroid");
+  const [infillDirection, setInfillDirection] = useState(45);
+  const [outerSpeed, setOuterSpeed] = useState(200);
+  const [innerSpeed, setInnerSpeed] = useState(300);
+  const [infillSpeed, setInfillSpeed] = useState(270);
+  const [travelSpeed, setTravelSpeed] = useState(500);
   const [supportMode, setSupportMode] = useState("off");
   const [brimWidth, setBrimWidth] = useState(0);
   const [interlockingPerimeters, setInterlockingPerimeters] = useState(false);
@@ -709,7 +719,7 @@ export default function App() {
     try {
       const buffer = await file.arrayBuffer();
       const settings: SliceSettings = {
-        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
+        layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
           copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, nonplanarMode,
         nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
         curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
@@ -792,7 +802,7 @@ export default function App() {
     comparisonUrlsRef.current = [];
     setComparisonResults([]);
     const selectedSettings: SliceSettings = {
-      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, supportMode, brimWidth, interlockingPerimeters,
+      layerHeight, nozzle, infill, wallLoops, topLayers, bottomLayers, infillPattern, infillDirection, outerSpeed, innerSpeed, infillSpeed, travelSpeed, supportMode, brimWidth, interlockingPerimeters,
           copies, copySpacing, supportStyle, supportThresholdAngle, supportSpacing, supportPaint: nonplanarMode === "off" ? supportPaintMarks : [], seamPosition, colorChanges, material, nonplanarMode,
       nonplanarWave, waveAmplitude, waveWavelength, wavePattern, waveDirection,
       curvedMaxAngle, curvedTopLayers, curvedTopShells, curvedBottomShells,
@@ -878,7 +888,7 @@ export default function App() {
     setNotice("Model removed.");
   };
 
-  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
+  const settingsKey = JSON.stringify([sourceRevision, scaleX,scaleY,scaleZ,rotationX,rotationY,rotationZ,autoOrient,layerHeight,nozzle,infill,wallLoops,topLayers,bottomLayers,infillPattern,infillDirection,outerSpeed,innerSpeed,infillSpeed,travelSpeed,supportMode,brimWidth,interlockingPerimeters,copies,copySpacing,supportStyle,supportThresholdAngle,supportSpacing,seamPosition,colorChanges,supportPaintMarks,material,nonplanarMode,nonplanarWave,waveAmplitude,waveWavelength,wavePattern,waveDirection,curvedMaxAngle,curvedTopLayers,curvedTopShells,curvedBottomShells,slantAngle,slantDirection,collisionCheck,conicalAngle]);
   useEffect(() => {
     if (exportUrl.current) { URL.revokeObjectURL(exportUrl.current); exportUrl.current = ""; }
     for (const url of comparisonUrlsRef.current) URL.revokeObjectURL(url);
@@ -1202,6 +1212,9 @@ export default function App() {
               </optgroup>
             </select>
           </label>
+          <div className="range-field"><div><span>Infill direction</span><b>{infillDirection}°</b></div>
+            <input aria-label="Infill direction" type="range" min="0" max="180" step="1" value={infillDirection} onChange={(event) => setInfillDirection(Number(event.target.value))} />
+          </div>
           <label className="brick-toggle">
             <input type="checkbox" checked={interlockingPerimeters} disabled={nonplanarMode !== "off"} onChange={(event) => setInterlockingPerimeters(event.target.checked)} />
             <span><strong>Interlocking Perimeters (Brick Layers)</strong><small>{nonplanarMode === "off" ? "Staggers the inner wall stack half a layer above the outer wall." : "Available with flat planar slicing only."}</small></span>
@@ -1210,6 +1223,12 @@ export default function App() {
             <div className="experimental-note brick-note"><TriangleAlert size={15} /><span>Experimental G-code post-processing. Bottom and top layers stay normal; extra Z clearance is added to travel moves on affected layers. Inspect the exported file before printing.</span></div>
           )}
 </div></details>
+          <details className="control-group"><summary><SlidersHorizontal size={16}/>Speed<ChevronDown size={15}/></summary><div>
+            <div className="range-field"><div><span>Outer wall</span><b>{outerSpeed} mm/s</b></div><input aria-label="Outer wall speed" type="range" min="20" max="300" step="10" value={outerSpeed} onChange={event => setOuterSpeed(Number(event.target.value))} /></div>
+            <div className="range-field"><div><span>Inner wall</span><b>{innerSpeed} mm/s</b></div><input aria-label="Inner wall speed" type="range" min="20" max="400" step="10" value={innerSpeed} onChange={event => setInnerSpeed(Number(event.target.value))} /></div>
+            <div className="range-field"><div><span>Sparse infill</span><b>{infillSpeed} mm/s</b></div><input aria-label="Sparse infill speed" type="range" min="20" max="400" step="10" value={infillSpeed} onChange={event => setInfillSpeed(Number(event.target.value))} /></div>
+            <div className="range-field"><div><span>Travel</span><b>{travelSpeed} mm/s</b></div><input aria-label="Travel speed" type="range" min="20" max="500" step="10" value={travelSpeed} onChange={event => setTravelSpeed(Number(event.target.value))} /></div>
+          </div></details>
           <details className="control-group"><summary><SlidersHorizontal size={16}/>Supports &amp; adhesion<ChevronDown size={15}/></summary><div>
           <label className="field-label">Support material
             <select disabled={nativeMode} value={supportMode} onChange={(event) => setSupportMode(event.target.value)}>
